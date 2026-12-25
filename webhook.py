@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
 import asyncio
 import os
 from dotenv import load_dotenv
@@ -160,43 +157,6 @@ async def database_health():
             "emergency_journal_configured": journal_status.get("configured", False),
         },
     )
-=======
->>>>>>> c111f11 (initial commit)
-import os
-
-from fastapi import FastAPI, Request, Header, HTTPException
-from telegram import Update
-from demonslayer_hunt import initialize_demon_hunt
-from music import runtime as music_runtime
-from music.voice import VoiceChat
-from music.handlers import on_stream_end
-
-import bot
-
-
-app = FastAPI()
-
-WEBHOOK_URL = os.environ.get("WEBHOOK_URL") or os.environ.get("RENDER_EXTERNAL_URL")
-WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET")
-ptb_app = None
-
-@app.get("/")
-async def home():
-    return {
-        "status": "online",
-        "bot": "Muichiro"
-    }
-
-
-@app.get("/health")
-async def health():
-    return {
-        "status": "healthy"
-    }
-<<<<<<< HEAD
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
 
 
 @app.post("/telegram")
@@ -216,27 +176,12 @@ async def telegram_webhook(
 
     data = await request.json()
 
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
     update = Update.de_json(data, ptb_app.bot)
     summary = monitoring.describe_update(update)
     if summary:
         monitoring.activity_event(summary)
     else:
         monitoring.activity_event("Received Telegram update (no user/chat metadata available).")
-=======
->>>>>>> c111f11 (initial commit)
-    print("🔥 UPDATE RECEIVED!")
-
-    update = Update.de_json(
-        data,
-        ptb_app.bot
-    )
-<<<<<<< HEAD
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
 
     await ptb_app.update_queue.put(update)
 
@@ -247,9 +192,6 @@ async def startup():
 
     global ptb_app
 
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
     monitoring.install_render_capture()
     monitoring.activity_event("Muichiro service startup beginning.")
 
@@ -258,20 +200,11 @@ async def startup():
     if cleaned["removed_files"]:
         print(f"🧹 Cleaned {cleaned['removed_files']} orphaned temp file(s) ({cleaned['freed_mb']} MB)")
 
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
     # Build bot application and all handlers
     ptb_app = bot.main()
 
     print("Bot application created ✅")
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
     monitoring.activity_event("Telegram bot application created.")
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
 
     # Initialize PTB
     await ptb_app.initialize()
@@ -280,32 +213,17 @@ async def startup():
     await ptb_app.start()
 
     print("PTB application started ✅")
-<<<<<<< HEAD
-
-    # Start the separate MTProto user-session client used only for
-    # Telegram voice-chat playback.
-=======
-<<<<<<< HEAD
     monitoring.activity_event("Telegram update processing started.")
 
     # Start the separate MTProto user-session client used for voice-chat
     # playback (and reused by moderation/tagall to avoid duplicate sessions).
     # Degrade gracefully if credentials are missing or Telegram rejects login
     # so the web service and non-VC bot commands stay online.
-=======
-
-    # Start the separate MTProto user-session client used only for
-    # Telegram voice-chat playback.
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
     try:
         api_id = int(os.environ.get("API_ID", "0"))
     except ValueError:
         api_id = 0
 
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
     try:
         music_runtime.voice = VoiceChat(
             api_id=api_id,
@@ -345,25 +263,6 @@ async def startup():
     await initialize_demon_hunt (ptb_app)
     print("Demon hunt ready")
     monitoring.activity_event("Demon hunt subsystem ready.")
-=======
->>>>>>> c111f11 (initial commit)
-    music_runtime.voice = VoiceChat(
-        api_id=api_id,
-        api_hash=os.environ.get("API_HASH", ""),
-        session_string=os.environ.get("SESSION_STRING", ""),
-    )
-    await music_runtime.voice.start()
-    music_runtime.voice.register_stream_end(
-        lambda chat_id: on_stream_end(chat_id, ptb_app.bot)
-    )
-    print("Music VC layer started ✅")
-
-    await initialize_demon_hunt (ptb_app)
-    print("Demon hunt ready")
-<<<<<<< HEAD
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
 
     if not WEBHOOK_URL:
         print("⚠️ WEBHOOK_URL not configured.")
@@ -394,11 +293,6 @@ async def shutdown():
 
     global ptb_app
 
-<<<<<<< HEAD
-    print("🛑 PTB application shutting down...")
-
-=======
-<<<<<<< HEAD
     monitoring.activity_event("Muichiro service shutdown requested.", "WARNING")
     print("🛑 PTB application shutting down...")
 
@@ -411,11 +305,6 @@ async def shutdown():
             pass
     _background_tasks.clear()
 
-=======
-    print("🛑 PTB application shutting down...")
-
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
     if music_runtime.voice:
         try:
             await music_runtime.voice.stop()
@@ -424,18 +313,12 @@ async def shutdown():
         finally:
             music_runtime.voice = None
 
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
     for closer in (close_http_session, annie.close_session, close_shared_clients):
         try:
             await closer()
         except Exception:
             pass
 
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
     if ptb_app:
         try:
             await ptb_app.stop()
@@ -447,13 +330,5 @@ async def shutdown():
         except Exception as e:
             print(f"⚠️ PTB shutdown error: {e}")
 
-<<<<<<< HEAD
-    print("✅ PTB application shutdown complete.")
-=======
-<<<<<<< HEAD
     print("✅ PTB application shutdown complete.")
     monitoring.activity_event("Telegram bot application shutdown complete.")
-=======
-    print("✅ PTB application shutdown complete.")
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)

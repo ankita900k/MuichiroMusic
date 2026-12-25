@@ -1,9 +1,6 @@
 services:
   - type: web
     name: muichiro-allinone
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
     plan: free
     runtime: docker
     dockerfilePath: ./Dockerfile
@@ -43,30 +40,12 @@ services:
         sync: false
       - key: KEEPALIVE_INTERVAL
         value: "600"
-=======
->>>>>>> c111f11 (initial commit)
-    runtime: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn webhook:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
-    maxShutdownDelaySeconds: 120
-    envVars:
-<<<<<<< HEAD
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
       - key: BOT_TOKEN
         sync: false
       - key: GROQ_API_KEY
         sync: false
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
       - key: NEON_DATABASE_URL
         sync: false
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
       - key: DATABASE_URL
         sync: false
       - key: API_KEY
@@ -77,26 +56,10 @@ services:
         sync: false
       - key: SESSION_STRING
         sync: false
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
-=======
->>>>>>> c111f11 (initial commit)
-      - key: ANNIE_API_KEY
-        sync: false
-      - key: ANNIE_BASE_URL
-        value: https://api.alonexraj.shop
-<<<<<<< HEAD
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
       - key: WEBHOOK_URL
         sync: false
       - key: WEBHOOK_SECRET
         sync: false
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
       - key: ANNIE_API_KEY
         sync: false
       - key: HEP_MUSIC_API_KEY
@@ -105,6 +68,3 @@ services:
         sync: false
       - key: YTDLP_COOKIE_FILE
         sync: false
-=======
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)

@@ -3,12 +3,4 @@
 __pycache__/
 *.pyc
 .vscode/
-<<<<<<< HEAD
 *.db
-=======
-<<<<<<< HEAD
-*.db
-=======
-*.db
->>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
->>>>>>> c111f11 (initial commit)
