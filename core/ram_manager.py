@@ -1,0 +1,441 @@
+"""Render free-tier RAM management, concurrency tuning, temp cleanup, and keep-alive.
+
+Inspired by VishalMusic's tuning.py and periodic GC/keep-alive loops, adapted
+for Muichiro's webhook + music + games workload inside Render's 512 MB RAM limit.
+"""
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import gc
+import logging
+import os
+import shutil
+import sys
+import tempfile
+import time
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+log = logging.getLogger("muichiro.ram")
+
+
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    try:
+        return max(minimum, int(os.getenv(name, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
+    try:
+        return max(minimum, float(os.getenv(name, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+# Tuning defaults tailored for Render's 512 MB free-tier container.
+RAM_LIMIT_MB = _env_int("RAM_LIMIT_MB", 512, 128)
+RAM_WARN_MB = _env_int("RAM_WARN_MB", 360, 64)
+RAM_CRITICAL_MB = _env_int("RAM_CRITICAL_MB", 435, 96)
+
+MAX_CONCURRENT_DOWNLOADS = _env_int("MAX_CONCURRENT_DOWNLOADS", 2, 1)
+CHUNK_SIZE = _env_int("CHUNK_SIZE", 256 * 1024, 32 * 1024)
+MAX_DOWNLOAD_BYTES = _env_int("MAX_DOWNLOAD_MB", 80, 5) * 1024 * 1024
+MAX_THUMBNAIL_BYTES = _env_int("MAX_THUMBNAIL_MB", 2, 1) * 1024 * 1024
+
+YTDLP_TIMEOUT = _env_int("YTDLP_TIMEOUT", 25, 5)
+YOUTUBE_META_TTL = _env_int("YOUTUBE_META_TTL", 600, 30)
+YOUTUBE_META_MAX = _env_int("YOUTUBE_META_MAX", 256, 16)
+
+GC_INTERVAL_SECONDS = _env_int("GC_INTERVAL_SECONDS", 300, 30)
+TEMP_FILE_MAX_AGE_SECONDS = _env_int("TEMP_FILE_MAX_AGE_SECONDS", 1800, 60)
+
+FFMPEG_THREADS = _env_int("FFMPEG_THREADS", 1, 1)
+FFMPEG_VIDEO_TIMEOUT = _env_int("FFMPEG_VIDEO_TIMEOUT", 300, 30)
+
+TEMP_PREFIXES = (
+    "muichiro_hep_",
+    "muichiro_music_",
+    "muichiro_video_",
+    "muichiro_vc_video_",
+    "muichiro_seek_",
+    "muichiro_art_",
+    "muichiro_thumb_",
+)
+
+DOWNLOAD_SEM = asyncio.Semaphore(MAX_CONCURRENT_DOWNLOADS)
+
+_libc: Any = None
+_libc_checked = False
+
+
+def _get_libc():
+    global _libc, _libc_checked
+    if _libc_checked:
+        return _libc
+    _libc_checked = True
+    if sys.platform.startswith("linux"):
+        try:
+            libc = ctypes.CDLL("libc.so.6")
+            libc.malloc_trim.argtypes = [ctypes.c_size_t]
+            libc.malloc_trim.restype = ctypes.c_int
+            _libc = libc
+        except Exception:
+            _libc = None
+    return _libc
+
+
+def get_memory_mb() -> float:
+    """Return current process RSS in MB without requiring psutil."""
+    # Preferred on Linux containers (exact live RSS matching Render's meter).
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/self/status", "r", encoding="utf-8") as status_file:
+                for line in status_file:
+                    if line.startswith("VmRSS:"):
+                        kb = float(line.split()[1])
+                        return round(kb / 1024.0, 2)
+        except OSError:
+            pass
+
+    try:
+        import psutil  # type: ignore
+
+        return round(psutil.Process().memory_info().rss / (1024.0 * 1024.0), 2)
+    except Exception:
+        pass
+
+    try:
+        import resource
+
+        usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # Linux reports KB, macOS reports bytes.
+        divisor = 1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0
+        return round(float(usage) / divisor, 2)
+    except Exception:
+        return 0.0
+
+
+def _collect_temp_stats() -> tuple[int, float]:
+    tmp_dir = Path(tempfile.gettempdir())
+    count = 0
+    total_bytes = 0
+    try:
+        for entry in tmp_dir.iterdir():
+            if not entry.name.startswith(TEMP_PREFIXES):
+                continue
+            if entry.is_file():
+                count += 1
+                try:
+                    total_bytes += entry.stat().st_size
+                except OSError:
+                    pass
+            elif entry.is_dir():
+                for child in entry.rglob("*"):
+                    if child.is_file():
+                        count += 1
+                        try:
+                            total_bytes += child.stat().st_size
+                        except OSError:
+                            pass
+    except OSError:
+        pass
+    return count, round(total_bytes / (1024.0 * 1024.0), 2)
+
+
+def get_memory_snapshot() -> dict[str, Any]:
+    rss_mb = get_memory_mb()
+    percent = round((rss_mb / RAM_LIMIT_MB) * 100.0, 1) if RAM_LIMIT_MB > 0 else 0.0
+    if rss_mb >= RAM_CRITICAL_MB:
+        status = "critical"
+    elif rss_mb >= RAM_WARN_MB:
+        status = "warning"
+    else:
+        status = "ok"
+    temp_files, temp_mb = _collect_temp_stats()
+    return {
+        "rss_mb": rss_mb,
+        "limit_mb": RAM_LIMIT_MB,
+        "warn_mb": RAM_WARN_MB,
+        "critical_mb": RAM_CRITICAL_MB,
+        "percent": percent,
+        "status": status,
+        "max_concurrent_downloads": MAX_CONCURRENT_DOWNLOADS,
+        "temp_files": temp_files,
+        "temp_mb": temp_mb,
+        "gc_counts": gc.get_count(),
+    }
+
+
+def _active_media_paths(extra_protected: Iterable[str] | None = None) -> set[str]:
+    protected: set[str] = set()
+    if extra_protected:
+        for item in extra_protected:
+            if item:
+                try:
+                    protected.add(str(Path(item).resolve()))
+                except OSError:
+                    protected.add(str(item))
+    try:
+        from music.manager import player_manager
+
+        for item in player_manager.active_media_paths():
+            if item:
+                try:
+                    protected.add(str(Path(item).resolve()))
+                except OSError:
+                    protected.add(str(item))
+    except Exception:
+        pass
+    return protected
+
+
+def cleanup_stale_temp_files(
+    max_age_seconds: int | None = None,
+    force_all: bool = False,
+    protected_paths: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """Remove orphaned Muichiro temp files/directories without touching active tracks."""
+    age_limit = TEMP_FILE_MAX_AGE_SECONDS if max_age_seconds is None else max(0, int(max_age_seconds))
+    now = time.time()
+    tmp_dir = Path(tempfile.gettempdir())
+    protected = set() if force_all else _active_media_paths(protected_paths)
+    removed_files = 0
+    removed_bytes = 0
+
+    try:
+        entries = list(tmp_dir.iterdir())
+    except OSError:
+        return {"removed_files": 0, "freed_mb": 0.0}
+
+    for entry in entries:
+        if not entry.name.startswith(TEMP_PREFIXES):
+            continue
+        try:
+            resolved = str(entry.resolve())
+        except OSError:
+            resolved = str(entry)
+        try:
+            mtime = entry.stat().st_mtime
+        except OSError:
+            continue
+        if not force_all and (now - mtime) < age_limit:
+            continue
+
+        if entry.is_file():
+            if resolved in protected:
+                continue
+            try:
+                size = entry.stat().st_size
+                entry.unlink(missing_ok=True)
+                removed_files += 1
+                removed_bytes += size
+            except OSError:
+                pass
+        elif entry.is_dir():
+            # Skip directory if any child file is still actively used.
+            has_protected = False
+            dir_bytes = 0
+            dir_files = 0
+            try:
+                for child in entry.rglob("*"):
+                    if not child.is_file():
+                        continue
+                    try:
+                        child_resolved = str(child.resolve())
+                    except OSError:
+                        child_resolved = str(child)
+                    if child_resolved in protected:
+                        has_protected = True
+                        break
+                    dir_files += 1
+                    try:
+                        dir_bytes += child.stat().st_size
+                    except OSError:
+                        pass
+                if has_protected:
+                    continue
+                shutil.rmtree(entry, ignore_errors=True)
+                removed_files += dir_files
+                removed_bytes += dir_bytes
+            except OSError:
+                pass
+
+    return {
+        "removed_files": removed_files,
+        "freed_mb": round(removed_bytes / (1024.0 * 1024.0), 2),
+    }
+
+
+def _malloc_trim() -> bool:
+    libc = _get_libc()
+    if libc is None:
+        return False
+    try:
+        return bool(libc.malloc_trim(0))
+    except Exception:
+        return False
+
+
+def trim_memory(
+    reason: str = "scheduled",
+    aggressive: bool = False,
+    clear_caches_cb: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    """Run Python GC, optional glibc heap trim, idle player eviction, and temp cleanup."""
+    before_mb = get_memory_mb()
+    if aggressive and clear_caches_cb is not None:
+        try:
+            clear_caches_cb()
+        except Exception:
+            pass
+
+    idle_evicted = 0
+    try:
+        from music.manager import player_manager
+
+        idle_evicted = player_manager.cleanup_idle_chats()
+    except Exception:
+        pass
+
+    temp_result = cleanup_stale_temp_files(
+        max_age_seconds=300 if aggressive else TEMP_FILE_MAX_AGE_SECONDS
+    )
+    collected = gc.collect()
+    if aggressive:
+        # Second pass catches cyclic references released by first pass.
+        collected += gc.collect()
+    trimmed = _malloc_trim()
+    after_mb = get_memory_mb()
+
+    if aggressive or temp_result["removed_files"] > 0 or idle_evicted > 0:
+        log.info(
+            "RAM trim (%s): %.1f -> %.1f MB | gc=%d | glibc_trim=%s | idle_evicted=%d | temp_removed=%d (%.2f MB)",
+            reason,
+            before_mb,
+            after_mb,
+            collected,
+            trimmed,
+            idle_evicted,
+            temp_result["removed_files"],
+            temp_result["freed_mb"],
+        )
+
+    return {
+        "reason": reason,
+        "before_mb": before_mb,
+        "after_mb": after_mb,
+        "gc_collected": collected,
+        "glibc_trimmed": trimmed,
+        "idle_evicted": idle_evicted,
+        **temp_result,
+    }
+
+
+async def memory_watchdog_loop(
+    interval_seconds: int | None = None,
+    clear_caches_cb: Callable[[], None] | None = None,
+) -> None:
+    """Periodic GC/temp cleanup and RSS watchdog tuned for Render free tier."""
+    interval = max(30, interval_seconds or GC_INTERVAL_SECONDS)
+    log.info(
+        "RAM watchdog started (interval=%ds, warn=%dMB, critical=%dMB, limit=%dMB, max_dl=%d)",
+        interval,
+        RAM_WARN_MB,
+        RAM_CRITICAL_MB,
+        RAM_LIMIT_MB,
+        MAX_CONCURRENT_DOWNLOADS,
+    )
+    try:
+        while True:
+            await asyncio.sleep(interval)
+            snap = get_memory_snapshot()
+            rss_mb = snap["rss_mb"]
+            aggressive = rss_mb >= RAM_WARN_MB
+            result = await asyncio.to_thread(
+                trim_memory,
+                "pressure" if aggressive else "scheduled",
+                aggressive,
+                clear_caches_cb,
+            )
+            if result["after_mb"] >= RAM_CRITICAL_MB:
+                log.warning(
+                    "CRITICAL RAM usage: %.1f / %d MB (%.1f%%). Consider lowering MAX_CONCURRENT_DOWNLOADS or upgrading plan.",
+                    result["after_mb"],
+                    RAM_LIMIT_MB,
+                    (result["after_mb"] / RAM_LIMIT_MB) * 100.0,
+                )
+            elif result["after_mb"] >= RAM_WARN_MB:
+                log.warning(
+                    "Elevated RAM usage: %.1f / %d MB (%.1f%%).",
+                    result["after_mb"],
+                    RAM_LIMIT_MB,
+                    (result["after_mb"] / RAM_LIMIT_MB) * 100.0,
+                )
+    except asyncio.CancelledError:
+        return
+
+
+async def keepalive_ping_loop() -> None:
+    """Optional Render free-tier keep-alive loop (inspired by VishalMusic).
+
+    No-op unless KEEPALIVE_URL is configured (e.g. https://your-app.onrender.com).
+    """
+    url = (os.getenv("KEEPALIVE_URL") or "").strip().rstrip("/")
+    if not url:
+        return
+
+    interval = _env_int("KEEPALIVE_INTERVAL", 600, 60)
+    target = f"{url}/health"
+    log.info("Keep-alive enabled: pinging %s every %ds", target, interval)
+
+    import aiohttp
+
+    timeout = aiohttp.ClientTimeout(total=20, connect=8, sock_read=12)
+    try:
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                async with aiohttp.ClientSession(timeout=timeout) as session:
+                    async with session.get(target) as response:
+                        if response.status != 200:
+                            log.warning("Keep-alive ping returned HTTP %s", response.status)
+            except Exception as exc:
+                log.warning("Keep-alive ping failed: %s", type(exc).__name__)
+    except asyncio.CancelledError:
+        return
+
+
+class BoundedTTLCache:
+    """Small LRU + TTL cache to prevent unbounded memory growth."""
+
+    def __init__(self, max_size: int = 256, ttl_seconds: int = 600):
+        self.max_size = max(1, int(max_size))
+        self.ttl_seconds = max(1, int(ttl_seconds))
+        self._data: OrderedDict[str, tuple[float, Any]] = OrderedDict()
+
+    def get(self, key: str) -> Any | None:
+        item = self._data.get(key)
+        if item is None:
+            return None
+        expires_at, value = item
+        if time.monotonic() >= expires_at:
+            self._data.pop(key, None)
+            return None
+        self._data.move_to_end(key)
+        return value
+
+    def set(self, key: str, value: Any) -> None:
+        expires_at = time.monotonic() + self.ttl_seconds
+        self._data[key] = (expires_at, value)
+        self._data.move_to_end(key)
+        while len(self._data) > self.max_size:
+            self._data.popitem(last=False)
+
+    def clear(self) -> None:
+        self._data.clear()
+
+    def __len__(self) -> int:
+        return len(self._data)

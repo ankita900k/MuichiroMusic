@@ -1,0 +1,110 @@
+services:
+  - type: web
+    name: muichiro-allinone
+<<<<<<< HEAD
+=======
+<<<<<<< HEAD
+    plan: free
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: RAM_LIMIT_MB
+        value: "512"
+      - key: RAM_WARN_MB
+        value: "360"
+      - key: RAM_CRITICAL_MB
+        value: "435"
+      - key: MAX_CONCURRENT_DOWNLOADS
+        value: "2"
+      - key: MAX_DOWNLOAD_MB
+        value: "80"
+      - key: GC_INTERVAL_SECONDS
+        value: "300"
+      - key: FFMPEG_THREADS
+        value: "1"
+      - key: STOCKFISH_HASH_MB
+        value: "8"
+      - key: STOCKFISH_THREADS
+        value: "1"
+      - key: MUSIC_TRACKER_INTERVAL
+        value: "5"
+      - key: MONITOR_MAX_ENTRIES
+        value: "1000"
+      # Optional Render free-tier keep-alive (like VishalMusic):
+      # set to your service URL (e.g. https://muichiro-allinone.onrender.com)
+      - key: KEEPALIVE_URL
+        sync: false
+      - key: KEEPALIVE_INTERVAL
+        value: "600"
+=======
+>>>>>>> c111f11 (initial commit)
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn webhook:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 120
+    envVars:
+<<<<<<< HEAD
+=======
+>>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
+>>>>>>> c111f11 (initial commit)
+      - key: BOT_TOKEN
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+<<<<<<< HEAD
+=======
+<<<<<<< HEAD
+      - key: NEON_DATABASE_URL
+        sync: false
+=======
+>>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
+>>>>>>> c111f11 (initial commit)
+      - key: DATABASE_URL
+        sync: false
+      - key: API_KEY
+        sync: false
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: SESSION_STRING
+        sync: false
+<<<<<<< HEAD
+=======
+<<<<<<< HEAD
+=======
+>>>>>>> c111f11 (initial commit)
+      - key: ANNIE_API_KEY
+        sync: false
+      - key: ANNIE_BASE_URL
+        value: https://api.alonexraj.shop
+<<<<<<< HEAD
+=======
+>>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
+>>>>>>> c111f11 (initial commit)
+      - key: WEBHOOK_URL
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+<<<<<<< HEAD
+=======
+<<<<<<< HEAD
+      - key: ANNIE_API_KEY
+        sync: false
+      - key: HEP_MUSIC_API_KEY
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: YTDLP_COOKIE_FILE
+        sync: false
+=======
+>>>>>>> 5124849b3df489ede78343a5be4b1988bb3ef803
+>>>>>>> c111f11 (initial commit)
