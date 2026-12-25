@@ -20,7 +20,13 @@ def _progress_bar(position: float | int | None, duration: float | int | None, wi
     return _BAR * index + _DOT + _BAR * (width - index - 1)
 
 
-def player_keyboard(paused: bool, position: float | int | None = None, duration: float | int | None = None, media_type: str = "audio"):
+def player_keyboard(
+    paused: bool,
+    position: float | int | None = None,
+    duration: float | int | None = None,
+    media_type: str = "audio",
+    autoplay_on: bool = False,
+):
     pause_text = "▶️" if paused else "⏸️"
     tracker = f"{_format_time(position)}  {_progress_bar(position, duration)}  {_format_time(duration)}"
     controls = [
@@ -33,8 +39,17 @@ def player_keyboard(paused: bool, position: float | int | None = None, duration:
         controls.append(InlineKeyboardButton("⏩", callback_data="music:player:forward"))
     controls.append(InlineKeyboardButton("📋", callback_data="music:player:queue"))
     rows = [[InlineKeyboardButton(tracker, callback_data="music:player:noop")], controls]
+    action_row = []
     if media_type != "video":
-        rows.append([InlineKeyboardButton("♡ 𝗙𝗔𝗩𝗢𝗨𝗥𝗜𝗧𝗘", callback_data="music:player:favorite")])
+        action_row.append(InlineKeyboardButton("♡ ꜰᴀᴠ", callback_data="music:player:favorite"))
+    action_row.append(
+        InlineKeyboardButton(
+            f"🔁 ᴀᴜᴛᴏᴘʟᴀʏ: {'ON' if autoplay_on else 'OFF'}",
+            callback_data="music:player:autoplay",
+            style="success" if autoplay_on else "primary",
+        )
+    )
+    rows.append(action_row)
     return InlineKeyboardMarkup(rows)
 
 

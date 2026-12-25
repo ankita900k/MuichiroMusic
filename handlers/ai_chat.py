@@ -10,6 +10,7 @@ from telegram.ext import CommandHandler, ContextTypes
 from core.clients import groq_chat_client
 from core.config import OWNER_ID, OWNER_NAME
 from core.database import cursor, db
+from core.ui_polish import react_chat_random
 from prompts.ai_prompts import LANGUAGE_RULES, MOOD_INSTRUCTIONS, PERSONALITY_INSTRUCTIONS, PREMIUM_CHAT_RULES, SYSTEM_PROMPT, _clean_generated_reply
 
 
@@ -908,6 +909,9 @@ into a long explanation.
         )
 
         return
+
+    # Context-aware random emoji reaction on chatbot conversations (non-fatal).
+    await react_chat_random(update.message, user_text=text, reply_text=reply)
 
     # ==========================================
     # TERMINAL LOG

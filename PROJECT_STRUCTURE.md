@@ -22,7 +22,7 @@ The runtime entrypoints remain at the repository root (`bot.py` for Telegram bot
   - `mystery.py` — `/mystery`, `/guess`, and `/reveal` guessing game.
 - `prompts/` — AI prompt templates, blocked-word filter, and personality/mood instructions (`ai_prompts.py`).
 - `music/` — Music search/download, metadata, player state, voice chat, UI, and artwork.
-- `games/` — Standalone Telegram game implementations (Chess, Connect 4, RPS, TTT, Uno, and bot variants).
+- `games/` — Standalone Telegram game implementations (Connect 4, RPS, TTT, Uno, and bot variants).
 - `features/` — Demon Slayer hunt feature and engine.
 - `event_handlers/` — Welcome and group event handlers.
 - `dashboard/` — Owner HQ admin dashboard implementation.
@@ -31,7 +31,7 @@ The runtime entrypoints remain at the repository root (`bot.py` for Telegram bot
 
 ## Imports
 
-All modules use canonical package imports (`core.database`, `core.monitoring`, `games.chess_game`, `features.demonslayer_hunt`, `event_handlers.welcome`, `dashboard.owner_hq`, etc.). Legacy root-level compatibility shims have been removed to keep the repository root clean.
+All modules use canonical package imports (`core.database`, `core.monitoring`, `games.uno`, `features.demonslayer_hunt`, `event_handlers.welcome`, `dashboard.owner_hq`, etc.). Legacy root-level compatibility shims have been removed to keep the repository root clean.
 
 ## Run
 

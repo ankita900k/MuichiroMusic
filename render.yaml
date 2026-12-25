@@ -26,10 +26,6 @@ services:
         value: "300"
       - key: FFMPEG_THREADS
         value: "1"
-      - key: STOCKFISH_HASH_MB
-        value: "8"
-      - key: STOCKFISH_THREADS
-        value: "1"
       - key: MUSIC_TRACKER_INTERVAL
         value: "5"
       - key: MONITOR_MAX_ENTRIES

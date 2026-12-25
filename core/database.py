@@ -354,5 +354,21 @@ CREATE TABLE IF NOT EXISTS mystery_member(
 )
 """)
 
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS bot_runtime_settings(
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""")
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS chat_autoplay_settings(
+    chat_id BIGINT PRIMARY KEY,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""")
+
 db.commit()
 log.info("Muichiro core database tables are ready.")

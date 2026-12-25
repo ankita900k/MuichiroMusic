@@ -29,7 +29,9 @@ from .favorites import add_favorite, list_favorites, delete_favorite
 from .ui import player_keyboard
 from .artwork import make_music_card
 from .provider_settings import get_music_provider, set_music_provider
+from . import autoplay as music_autoplay
 from core.ram_manager import MAX_THUMBNAIL_BYTES
+from core.ui_polish import react_random
 import core.monitoring as monitoring
 
 log = logging.getLogger(__name__)
@@ -150,7 +152,13 @@ async def _edit_player_keyboard(bot, chat_id: int, state):
     message_id = state.control_message_id
     if not message_id or not state.current:
         return False
-    keyboard = player_keyboard(state.paused, _position(state), state.current.duration, state.current.media_type)
+    keyboard = player_keyboard(
+        state.paused,
+        _position(state),
+        state.current.duration,
+        state.current.media_type,
+        autoplay_on=music_autoplay.is_autoplay_on(chat_id),
+    )
     async with player_manager.ui_lock(chat_id):
         if state.control_message_id != message_id:
             return False
@@ -240,7 +248,13 @@ async def _download_thumbnail(url: str | None):
 
 async def _send_now_playing(bot, chat_id, state, replace_message=None, reuse_card: bool = False):
     text = _now_text(state)
-    keyboard = player_keyboard(state.paused, _position(state), state.current.duration if state.current else None, state.current.media_type if state.current else "audio")
+    keyboard = player_keyboard(
+        state.paused,
+        _position(state),
+        state.current.duration if state.current else None,
+        state.current.media_type if state.current else "audio",
+        autoplay_on=music_autoplay.is_autoplay_on(chat_id),
+    )
     if reuse_card and state.card_file_id and not replace_message:
         try:
             msg = await bot.send_photo(
@@ -553,6 +567,7 @@ async def _start_track(chat_id: int, track: Track, replacing=False, bot=None):
         else:
             await runtime.voice.play(chat_id, track.media_path)
         state.started_at = asyncio.get_running_loop().time()
+        music_autoplay.record_played(chat_id, track.video_id, track.title, track.artist)
         monitoring.music_event(f"PLAY STARTED · chat_id={chat_id} · title={track.title!r} · artist={track.artist or 'Unknown Artist'!r} · requested_by={track.requested_name!r}")
     except Exception:
         cleanup_media(track.media_path)
@@ -646,6 +661,44 @@ async def _advance(chat_id: int, bot):
     old = state.current
     old_path = state.playback_path or (old.media_path if old else None)
     next_track = player_manager.pop_next(chat_id)
+
+    # Smart AutoPlay: when queue is empty and autoplay is enabled, find a
+    # similar non-repeated track and keep the voice chat alive.
+    if not next_track and old and music_autoplay.is_autoplay_on(chat_id):
+        try:
+            candidate = await music_autoplay.find_next_similar(
+                chat_id,
+                last_title=old.title,
+                last_artist=old.artist or "",
+                last_video_id=old.video_id,
+            )
+            if candidate:
+                search_target = candidate.get("url") or candidate.get("title") or ""
+                info = await resolve(search_target)
+                next_track = Track(
+                    query=candidate.get("title") or search_target,
+                    title=info.get("title") or candidate.get("title") or "AutoPlay Track",
+                    requested_by=0,
+                    requested_name="✨ AutoPlay",
+                    source_url=info.get("webpage_url") or search_target,
+                    artist=info.get("artist") or "Unknown Artist",
+                    thumbnail=info.get("thumbnail"),
+                    duration=info.get("duration"),
+                    source_stream_url=info.get("stream_url"),
+                    video_id=info.get("id") or candidate.get("id"),
+                    media_path=info.get("media_path"),
+                    provider=info.get("provider") or "hep_library",
+                    isrc=info.get("isrc"),
+                    album=info.get("album"),
+                    media_type="audio",
+                )
+                monitoring.music_event(
+                    f"AUTOPLAY SELECTED · chat_id={chat_id} · title={next_track.title!r}"
+                )
+        except Exception as exc:
+            log.warning("AutoPlay failed for chat %s: %s", chat_id, exc)
+            next_track = None
+
     if not next_track:
         monitoring.music_event(f"QUEUE EMPTY · playback ended · chat_id={chat_id}")
         await runtime.voice.leave(chat_id)
@@ -656,6 +709,7 @@ async def _advance(chat_id: int, bot):
         state.card_file_id = None
         cleanup_media(old_path)
         player_manager.remove_if_idle(chat_id)
+        music_autoplay.clear_chat_history(chat_id)
         if runtime.voice:
             runtime.voice.release_chat(chat_id)
         _join_lock = _assistant_join_locks.get(int(chat_id))
@@ -750,6 +804,7 @@ async def _stop(chat_id: int, bot):
         for path in paths:
             cleanup_media(path)
         player_manager.remove_if_idle(chat_id)
+        music_autoplay.clear_chat_history(chat_id)
         if runtime.voice:
             runtime.voice.release_chat(chat_id)
         _join_lock = _assistant_join_locks.get(int(chat_id))
@@ -772,6 +827,7 @@ async def play_command(update, context):
     if not query:
         await message.reply_text("🎙 <b>Usage</b>\n<code>/play song name</code>", parse_mode=ParseMode.HTML)
         return
+    await react_random(message, "music")
     status = await message.reply_text("🔎 <b>Finding your track…</b>", parse_mode=ParseMode.HTML)
     try:
         track = await _make_track(update, query)
@@ -1164,6 +1220,48 @@ async def stop_command(update, context):
     await update.effective_message.reply_text("⏹ <b>Playback stopped.</b>", parse_mode=ParseMode.HTML)
 
 
+async def autoplay_command(update, context):
+    """Toggle smart AutoPlay (similar songs after track ends) for this chat."""
+    message = update.effective_message
+    chat = update.effective_chat
+    if not message or not chat:
+        return
+    if not await _require_music_admin(update, context):
+        return
+
+    arg = " ".join(context.args).strip().lower()
+    if arg in {"on", "enable", "1", "yes"}:
+        enabled = music_autoplay.set_autoplay(chat.id, True)
+    elif arg in {"off", "disable", "0", "no"}:
+        enabled = music_autoplay.set_autoplay(chat.id, False)
+    elif not arg:
+        enabled = music_autoplay.toggle_autoplay(chat.id)
+    else:
+        await message.reply_text(
+            "🔁 <b>AutoPlay Usage</b>\n"
+            "• <code>/autoplay</code> — Toggle ON/OFF\n"
+            "• <code>/autoplay on</code> — Play similar songs automatically\n"
+            "• <code>/autoplay off</code> — Stop when the queue ends",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    await react_random(message, "music")
+    status_badge = "🟢 <b>ON</b>" if enabled else "🔴 <b>OFF</b>"
+    detail = (
+        "Similar non-repeated tracks will play automatically when the queue finishes."
+        if enabled
+        else "Playback will stop normally when the queue finishes."
+    )
+    await message.reply_text(
+        f"🔁 <b>ᴀᴜᴛᴏᴘʟᴀʏ:</b> {status_badge}\n<i>{detail}</i>",
+        parse_mode=ParseMode.HTML,
+    )
+    state = player_manager.players.get(chat.id)
+    if state and state.current:
+        await _edit_player_keyboard(context.bot, chat.id, state)
+
+
 async def callback(update, context):
     call = update.callback_query
     if not call or not call.message:
@@ -1180,9 +1278,26 @@ async def callback(update, context):
         await call.answer("🎧 Live playback tracker")
         return
 
-    if action in {"pause_resume", "skip", "stop", "rewind", "forward"}:
+    if action in {"pause_resume", "skip", "stop", "rewind", "forward", "autoplay"}:
         if not await _require_callback_admin(call, context):
             return
+
+    if action == "autoplay":
+        try:
+            enabled = music_autoplay.toggle_autoplay(chat_id)
+            await call.answer(
+                "🔁 AutoPlay ON — similar songs will follow!"
+                if enabled
+                else "🔁 AutoPlay OFF",
+                show_alert=True,
+            )
+            state = player_manager.get(chat_id)
+            if state.current:
+                await _edit_player_keyboard(context.bot, chat_id, state)
+        except Exception:
+            log.exception("AutoPlay toggle failed")
+            await call.answer("Could not update AutoPlay right now.", show_alert=True)
+        return
 
     if action == "favorite":
         user = call.from_user
@@ -1290,6 +1405,7 @@ def get_handlers():
         CommandHandler("pause", pause_command),
         CommandHandler("resume", resume_command),
         CommandHandler("loop", loop_command),
+        CommandHandler("autoplay", autoplay_command),
         CommandHandler("stop", stop_command),
         CallbackQueryHandler(callback, pattern=r"^music:"),
     ]

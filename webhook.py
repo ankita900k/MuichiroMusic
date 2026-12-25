@@ -17,7 +17,13 @@ from telegram import Update
 from features.demonslayer_hunt import initialize_demon_hunt
 from music import runtime as music_runtime
 from music.annie import annie
+from music.autoplay import clear_caches as clear_autoplay_caches
 from music.downloader import clear_metadata_cache, close_http_session
+
+
+def _clear_all_caches() -> None:
+    clear_metadata_cache()
+    clear_autoplay_caches()
 from music.voice import VoiceChat
 from music.handlers import on_chat_update, on_stream_end
 
@@ -107,7 +113,7 @@ async def monitor_ram_trim(account: dict = Depends(require_monitor_auth)):
         ram_manager.trim_memory,
         "manual",
         True,
-        clear_metadata_cache,
+        _clear_all_caches,
     )
     monitoring.activity_event(f"Manual RAM trim triggered by {account['username']}.", "INFO")
     return result
@@ -248,7 +254,7 @@ async def startup():
     _background_tasks.clear()
     _background_tasks.append(
         asyncio.create_task(
-            ram_manager.memory_watchdog_loop(clear_caches_cb=clear_metadata_cache),
+            ram_manager.memory_watchdog_loop(clear_caches_cb=_clear_all_caches),
             name="muichiro-ram-watchdog",
         )
     )

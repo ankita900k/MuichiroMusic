@@ -13,7 +13,6 @@ RUN apt-get update \
         ca-certificates \
         ffmpeg \
         fonts-dejavu-core \
-        stockfish \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

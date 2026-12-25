@@ -1,37 +1,46 @@
-"""Static inline-menu page definitions extracted from the legacy button_callback."""
+"""Premium font-themed inline menu definitions for MuichiroXMusic."""
 
 MENU_PAGES: dict[str, dict] = {
     'help_menu': {
         'caption': """
 ╭━━━━━━━━━━━━━━━━━━━━╮
-       📚 <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨 𝐇𝐞𝐥𝐩</b>
+    📚 <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨 • 𝐇𝐞𝐥𝐩 𝐌𝐞𝐧𝐮</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-✨ <i>Explore my commands & features</i>
+<blockquote>
+🎵 <b>𝐌𝐮𝐬𝐢𝐜 &amp; 𝐀𝐮𝐭𝐨𝐏𝐥𝐚𝐲</b>
+<i>VC • Queue • Loop • AutoPlay • Favs</i>
 
-🔵 <b>𝐆𝐂 𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭</b>
-<i>Moderation • Admin • Welcome</i>
+🛡️ <b>𝐆𝐂 𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭</b>
+<i>Moderation • Zombies • Admin • Welcome</i>
 
-🟢 <b>𝐔𝐭𝐢𝐥𝐢𝐭𝐲 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬</b>
-<i>Chat • Tools • Games • More</i>
+🛠️ <b>𝐔𝐭𝐢𝐥𝐢𝐭𝐲 &amp; 𝐀𝐈</b>
+<i>Fonts • AI Chat • Solver • Tools</i>
 
-🎵 <b>𝐌𝐮𝐬𝐢𝐜</b>
-<i>Play • Queue • Player • Voice Chat</i>
+🎮 <b>𝐆𝐚𝐦𝐞𝐬 &amp; 𝐇𝐮𝐧𝐭</b>
+<i>UNO • TTT • RPS • Connect 4 • Slayer Hunt</i>
+
+👑 <b>𝐎𝐰𝐧𝐞𝐫 𝐂𝐨𝐧𝐭𝐫𝐨𝐥</b>
+<i>Live Control Room • RAM • Broadcast</i>
+</blockquote>
 
 ━━━━━━━━━━━━━━━━━━━━
-
-💫 <b>Select a category below.</b>
+✨ <i>Select a category below to explore every command.</i>
 """,
         'buttons': [
             [
-                {'text': ' 🛡️ 𝐆𝐂 𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭', 'callback_data': 'help_gc', 'style': 'primary'},
+                {'text': '🎵 𝐌𝐮𝐬𝐢𝐜', 'callback_data': 'help_music', 'style': 'success'},
+                {'text': '🛡️ 𝐆𝐂 𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭', 'callback_data': 'help_gc', 'style': 'primary'},
             ],
             [
-                {'text': ' 🛠️ 𝐔𝐭𝐢𝐥𝐢𝐭𝐲 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬', 'callback_data': 'help_utility', 'style': 'primary'},
-                {'text': ' 🎵 𝐌𝐮𝐬𝐢𝐜', 'callback_data': 'help_music', 'style': 'success'},
+                {'text': '🛠️ 𝐔𝐭𝐢𝐥𝐢𝐭𝐲 & 𝐀𝐈', 'callback_data': 'help_utility', 'style': 'primary'},
+                {'text': '🎮 𝐆𝐚𝐦𝐞𝐬', 'callback_data': 'help_utility_games', 'style': 'primary'},
             ],
             [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'main_menu', 'style': 'danger'},
+                {'text': '👑 𝐎𝐰𝐧𝐞𝐫 𝐂𝐨𝐧𝐭𝐫𝐨𝐥', 'callback_data': 'help_owner', 'style': 'primary'},
+            ],
+            [
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'main_menu', 'style': 'danger'},
             ],
         ],
     },
@@ -41,38 +50,42 @@ MENU_PAGES: dict[str, dict] = {
           🎵 <b>𝐌𝐮𝐬𝐢𝐜</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🎧 <b>Muichiro Music</b>
+🎧 <b>𝐏𝐥𝐚𝐲𝐛𝐚𝐜𝐤 &amp; 𝐒𝐭𝐫𝐞𝐚𝐦</b>
+• <code>/play &lt;song&gt;</code> — Play or queue audio in VC
+• <code>/audio &lt;song&gt;</code> — Download track as audio file
+• <code>/video &lt;query&gt;</code> — Download video via Annie
+• <code>/vplay &lt;query&gt;</code> — Play video in group VC
+• <code>/now</code> — Show current playing track
+• <code>/queue</code> — View queued songs
 
-<code>/play &lt;song&gt;</code> — Play or queue a track
-<code>/audio &lt;song&gt;</code> — Send the audio file
-<code>/video &lt;query&gt;</code> — Download a video through Annie
-<code>/vplay &lt;query&gt;</code> — Play a video in the group voice chat
-<code>/pause</code> — Pause playback
-<code>/resume</code> — Resume playback
-<code>/skip</code> — Skip the current track
-<code>/stop</code> — Stop &amp; clear the queue
-<code>/queue</code> — View the queue
-<code>/fav</code> — Show your favourite songs
-<code>/playfav all</code> — Queue all your favourites
-<code>/playfav &lt;number&gt;</code> — Play a numbered favourite
+🎛️ <b>𝐂𝐨𝐧𝐭𝐫𝐨𝐥𝐬 &amp; 𝐀𝐮𝐭𝐨𝐏𝐥𝐚𝐲</b>
+• <code>/pause</code> • <code>/resume</code> — Pause / resume VC
+• <code>/skip</code> • <code>/stop</code> — Skip or stop &amp; clear queue
+• <code>/loop [n|off]</code> — Loop current track
+• <code>/autoplay [on|off]</code> — Auto-play similar songs
+
+💗 <b>𝐅𝐚𝐯𝐨𝐮𝐫𝐢𝐭𝐞𝐬</b>
+• <code>/fav</code> — View saved favourite songs
+• <code>/playfav &lt;all|number&gt;</code> — Play favourites
+• <code>/delfav &lt;number&gt;</code> — Remove a favourite
 
 ━━━━━━━━━━━━━━━━━━━━
-
-🎛️ <i>Live tracker • Queue • Voice Chat</i>
-
-✨ <b>Choose a section below.</b>
+🎛️ <i>Live tracker • AutoPlay • Inline Controls</i>
 """,
         'buttons': [
             [
-                {'text': ' ▶️ 𝐏𝐥𝐚𝐲', 'callback_data': 'help_music_play', 'style': 'success'},
-                {'text': ' 🎛️ 𝐏𝐥𝐚𝐲𝐞𝐫', 'callback_data': 'help_music_player', 'style': 'primary'},
+                {'text': '▶️ 𝐏𝐥𝐚𝐲', 'callback_data': 'help_music_play', 'style': 'success'},
+                {'text': '🔁 𝐀𝐮𝐭𝐨𝐏𝐥𝐚𝐲', 'callback_data': 'help_music_autoplay', 'style': 'primary'},
             ],
             [
-                {'text': ' 📋 𝐐𝐮𝐞𝐮𝐞', 'callback_data': 'help_music_queue', 'style': 'primary'},
-                {'text': ' ⏯️ 𝐂𝐨𝐧𝐭𝐫𝐨𝐥𝐬', 'callback_data': 'help_music_controls', 'style': 'primary'},
+                {'text': '🎛️ 𝐏𝐥𝐚𝐲𝐞𝐫', 'callback_data': 'help_music_player', 'style': 'primary'},
+                {'text': '📋 𝐐𝐮𝐞𝐮𝐞', 'callback_data': 'help_music_queue', 'style': 'primary'},
             ],
             [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
+                {'text': '⏯️ 𝐂𝐨𝐧𝐭𝐫𝐨𝐥𝐬', 'callback_data': 'help_music_controls', 'style': 'primary'},
+            ],
+            [
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
             ],
         ],
     },
@@ -82,16 +95,38 @@ MENU_PAGES: dict[str, dict] = {
          ▶️ <b>𝐏𝐥𝐚𝐲</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-<code>/play &lt;song name&gt;</code>
+• <code>/play &lt;song name or link&gt;</code> — Voice chat audio
+• <code>/vplay &lt;video name or link&gt;</code> — Voice chat video
+• <code>/audio &lt;song name&gt;</code> — Send MP3 audio file
+• <code>/video &lt;video name&gt;</code> — Send MP4 video file
 
-🎵 Searches for the requested track and starts playback in the voice chat.
-
-💡 You can add another song while one is playing to build the queue.
+💡 Add another song while one plays to build a queue.
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'}],
+        ],
+    },
+    'help_music_autoplay': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+       🔁 <b>𝐒𝐦𝐚𝐫𝐭 𝐀𝐮𝐭𝐨𝐏𝐥𝐚𝐲</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <code>/autoplay</code> — Toggle AutoPlay ON / OFF
+• <code>/autoplay on</code> — Enable similar-song radio
+• <code>/autoplay off</code> — Stop when queue finishes
+
+<blockquote>
+✨ When the queue ends, Muichiro automatically
+detects the last track's mood, language &amp; artist
+and plays a fresh, similar non-repeated track!
+</blockquote>
+
+💡 You can also toggle it directly on the
+<b>Now Playing</b> inline button.
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'}],
         ],
     },
     'help_music_player': {
@@ -100,17 +135,16 @@ MENU_PAGES: dict[str, dict] = {
         🎛️ <b>𝐏𝐥𝐚𝐲𝐞𝐫</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🎧 Interactive Now Playing panel
+🎧 Interactive <b>Now Playing</b> card:
 
-⏹️ Stop   ⏪ 10s   ⏸️ Pause   10s ⏩   📋 Queue
-📈 Live button tracker
+⏹️ Stop  ⏪ -10s  ⏸️ Pause  +10s ⏩  📋 Queue
+♡ Fav   🔁 AutoPlay ON/OFF
+📈 Live progress tracker on buttons
 
-✨ Each new track gets its own fresh player card and artwork.
+✨ Each new track renders a fresh Muichiro mist card.
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'}],
         ],
     },
     'help_music_queue': {
@@ -119,16 +153,16 @@ MENU_PAGES: dict[str, dict] = {
           📋 <b>𝐐𝐮𝐞𝐮𝐞</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-<code>/queue</code> — View queued tracks
+• <code>/queue</code> — View queued tracks (up to 20)
+• <code>/now</code> — Show current track details
+• <code>/loop</code> — Toggle infinite loop
+• <code>/loop 3</code> — Repeat current track 3 times
+• <code>/loop off</code> — Disable loop
 
-🎶 Add songs with <code>/play</code> while music is already playing.
-
-⚡ The queue continues automatically when the current track ends.
+⚡ Queue advances automatically when a song finishes.
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'}],
         ],
     },
     'help_music_controls': {
@@ -137,16 +171,16 @@ MENU_PAGES: dict[str, dict] = {
         ⏯️ <b>𝐂𝐨𝐧𝐭𝐫𝐨𝐥𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-⏹️ Stop / ⏪ 10s / ⏸️ Pause / 10s ⏩
-📋 Queue / ⏭️ Next
-📈 Live tracker updates on the player buttons
+• <code>/pause</code> — Pause voice chat playback
+• <code>/resume</code> — Resume playback
+• <code>/skip</code> — Skip to the next song
+• <code>/stop</code> — Stop playback &amp; clear queue
+• <code>/fav</code> • <code>/playfav</code> • <code>/delfav</code> — Manage favourites
 
-🎵 <i>Fast, clean and built for voice chat.</i>
+🔐 <i>Playback controls are Admin Only in groups.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_music', 'style': 'danger'}],
         ],
     },
     'help_gc': {
@@ -155,28 +189,25 @@ MENU_PAGES: dict[str, dict] = {
       🛡️ <b>𝐆𝐂 𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🔨 <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧</b>
-
-👮 <b>𝐀𝐝𝐦𝐢𝐧 𝐓𝐨𝐨𝐥𝐬</b>
-
-👋 <b>𝐖𝐞𝐥𝐜𝐨𝐦𝐞</b>
+🔨 <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧</b> — Ban, Mute, Unban, Unmute
+👮 <b>𝐀𝐝𝐦𝐢𝐧 𝐓𝐨𝐨𝐥𝐬</b> — Promote, Demote, TagAll
+🧟 <b>𝐙𝐨𝐦𝐛𝐢𝐞 𝐂𝐥𝐞𝐚𝐧𝐞𝐫</b> — Remove deleted accounts
+👋 <b>𝐖𝐞𝐥𝐜𝐨𝐦𝐞</b> — Custom welcome cards &amp; toggle
 
 ━━━━━━━━━━━━━━━━━━━━
-
 ✨ <i>Select a section below.</i>
 """,
         'buttons': [
             [
-                {'text': ' 🔨 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧', 'callback_data': 'help_gc_moderation', 'style': 'primary'},
+                {'text': '🔨 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧', 'callback_data': 'help_gc_moderation', 'style': 'primary'},
+                {'text': '🧟 𝐙𝐨𝐦𝐛𝐢𝐞𝐬', 'callback_data': 'help_gc_zombies', 'style': 'success'},
             ],
             [
-                {'text': ' 👮 𝐀𝐝𝐦𝐢𝐧 𝐓𝐨𝐨𝐥𝐬', 'callback_data': 'help_gc_admin', 'style': 'primary'},
+                {'text': '👮 𝐀𝐝𝐦𝐢𝐧 𝐓𝐨𝐨𝐥𝐬', 'callback_data': 'help_gc_admin', 'style': 'primary'},
+                {'text': '👋 𝐖𝐞𝐥𝐜𝐨𝐦𝐞', 'callback_data': 'help_gc_welcome', 'style': 'primary'},
             ],
             [
-                {'text': ' 👋 𝐖𝐞𝐥𝐜𝐨𝐦𝐞', 'callback_data': 'help_gc_welcome', 'style': 'primary'},
-            ],
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
             ],
         ],
     },
@@ -186,28 +217,36 @@ MENU_PAGES: dict[str, dict] = {
         🔨 <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-👤 <b>Member Management</b>
-
-🔨 /ban
-<i>Ban a member.</i>
-
-🔓 /unban
-<i>Remove a member's ban.</i>
-
-🔇 /mute
-<i>Mute a member.</i>
-
-🔊 /unmute
-<i>Unmute a member.</i>
+• <code>/ban</code> — Ban a member
+• <code>/unban</code> — Remove a member's ban
+• <code>/mute</code> — Mute a member
+• <code>/unmute</code> — Unmute a member
 
 ━━━━━━━━━━━━━━━━━━━━
-
-🔐 <b>Admins Only</b>
+🔐 <b>Admins Only</b> • Works via reply, ID or @username
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
+        ],
+    },
+    'help_gc_zombies': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+      🧟 <b>𝐙𝐨𝐦𝐛𝐢𝐞 𝐂𝐥𝐞𝐚𝐧𝐞𝐫</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <code>/zombies</code> — Scan &amp; remove deleted accounts
+
+<blockquote>
+Scans your group for deleted (zombie) accounts,
+shows the exact count, and asks for admin
+confirmation before safely removing them in batches.
+</blockquote>
+
+🔐 <b>Admins Only</b> • Requires ban permission
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
         ],
     },
     'help_gc_admin': {
@@ -217,24 +256,19 @@ MENU_PAGES: dict[str, dict] = {
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
 ⭐ <b>Admin Management</b>
-
-• /promote — Promote a member
-• /demote — Remove admin privileges
-• /admins — View group admins
+• <code>/promote</code> — Promote a member
+• <code>/demote</code> — Remove admin rights
+• <code>/admins</code> — View group admins
 
 📢 <b>Mass Mention</b>
-
-• /tagall — Mention group members
-• /stoptag — Stop an active tagall
+• <code>/tagall</code> — Mention group members
+• <code>/stoptag</code> — Stop an active tagall
 
 ━━━━━━━━━━━━━━━━━━━━
-
 🔐 <b>Admins Only</b>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
         ],
     },
     'help_gc_welcome': {
@@ -243,67 +277,89 @@ MENU_PAGES: dict[str, dict] = {
        👋 <b>𝐖𝐞𝐥𝐜𝐨𝐦𝐞 𝐒𝐲𝐬𝐭𝐞𝐦</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🌸 <b>Welcome Commands</b>
+• <code>/setwelcome</code> — Reply to set custom welcome
+• <code>/welcome [on/off]</code> — Toggle welcome messages
 
-• /setwelcome
-  <i>Set a custom welcome message.</i>
-
-• /welcome [on/off]
-  <i>Enable or disable welcome messages.</i>
-
-━━━━━━━━━━━━━━━━━━━━
-
-✨ <i>Make your group feel more welcoming.</i>
-
+✨ Default members receive a Muichiro mist welcome card!
 🔐 <b>Admins Only</b>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
         ],
     },
     'help_utility': {
         'caption': """
 ╭━━━━━━━━━━━━━━━━━━━━╮
-      🛠️ <b>𝐔𝐭𝐢𝐥𝐢𝐭𝐲 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬</b>
+      🛠️ <b>𝐔𝐭𝐢𝐥𝐢𝐭𝐲 &amp; 𝐀𝐈 𝐓𝐨𝐨𝐥𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-💬 <b>AI Chat</b>
-🌐 <b>Translation</b>
-🧠 <b>Question Solver</b>
-🎮 <b>Games</b>
-🔐 <b>Mystery</b>
-🎖️ <b>Awards</b>
-⚔️ <b>Demon Slayer Hunt</b>
-🌦️ <b>Weather</b>
+🎨 <b>Font Studio</b> • 💬 <b>AI Chat</b>
+🌐 <b>Translate</b> • 🧠 <b>Solver</b>
+⚡ <b>Info Tools</b> • 🔐 <b>Mystery</b>
+🎖️ <b>Awards</b> • ⚔️ <b>Demon Slayer Hunt</b>
 
 ━━━━━━━━━━━━━━━━━━━━
-
 ✨ <i>Select a section below.</i>
 """,
         'buttons': [
             [
-                {'text': ' 💬 𝐀𝐈 𝐂𝐡𝐚𝐭', 'callback_data': 'help_utility_chat', 'style': 'primary'},
-                {'text': ' 🌐 𝐓𝐫𝐚𝐧𝐬𝐥𝐚𝐭𝐞', 'callback_data': 'help_utility_translate', 'style': 'primary'},
+                {'text': '🎨 𝐅𝐨𝐧𝐭𝐬', 'callback_data': 'help_utility_fonts', 'style': 'success'},
+                {'text': '💬 𝐀𝐈 𝐂𝐡𝐚𝐭', 'callback_data': 'help_utility_chat', 'style': 'primary'},
             ],
             [
-                {'text': ' 🧠 𝐒𝐨𝐥𝐯𝐞𝐫', 'callback_data': 'help_utility_solver', 'style': 'primary'},
-                {'text': ' 🎮 𝐆𝐚𝐦𝐞𝐬', 'callback_data': 'help_utility_games', 'style': 'primary'},
+                {'text': '🌐 𝐓𝐫𝐚𝐧𝐬𝐥𝐚𝐭𝐞', 'callback_data': 'help_utility_translate', 'style': 'primary'},
+                {'text': '🧠 𝐒𝐨𝐥𝐯𝐞𝐫', 'callback_data': 'help_utility_solver', 'style': 'primary'},
             ],
             [
-                {'text': ' 🔐 𝐌𝐲𝐬𝐭𝐞𝐫𝐲', 'callback_data': 'help_utility_mystery', 'style': 'primary'},
-                {'text': ' 🎖️ 𝐀𝐰𝐚𝐫𝐝𝐬', 'callback_data': 'help_utility_awards', 'style': 'primary'},
+                {'text': '⚡ 𝐓𝐨𝐨𝐥𝐬 & 𝐈𝐧𝐟𝐨', 'callback_data': 'help_utility_tools', 'style': 'primary'},
+                {'text': '🔐 𝐌𝐲𝐬𝐭𝐞𝐫𝐲', 'callback_data': 'help_utility_mystery', 'style': 'primary'},
             ],
             [
-                {'text': ' ⚔️ 𝐃𝐞𝐦𝐨𝐧 𝐒𝐥𝐚𝐲𝐞𝐫 𝐇𝐮𝐧𝐭', 'callback_data': 'help_utility_hunt', 'style': 'primary'},
+                {'text': '🎖️ 𝐀𝐰𝐚𝐫𝐝𝐬', 'callback_data': 'help_utility_awards', 'style': 'primary'},
+                {'text': '⚔️ 𝐒𝐥𝐚𝐲𝐞𝐫 𝐇𝐮𝐧𝐭', 'callback_data': 'help_utility_hunt', 'style': 'primary'},
             ],
             [
-                {'text': ' 🌦️ 𝐖𝐞𝐚𝐭𝐡𝐞𝐫', 'callback_data': 'help_utility_weather', 'style': 'primary'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
             ],
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
-            ],
+        ],
+    },
+    'help_utility_fonts': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+        🎨 <b>𝐅𝐨𝐧𝐭 𝐒𝐭𝐮𝐝𝐢𝐨</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <code>/font &lt;text&gt;</code> — Convert text to 30+ styles
+• <code>/fonts</code> — Reply to a message to stylize it
+
+<blockquote>
+Includes Typewriter, Outline, Serif, Script,
+Small Caps, Gothic, Circles, Squares, Manga,
+Clouds, Frozen, Upside Down &amp; more!
+</blockquote>
+
+✨ <i>Tap any style button, then tap text to copy.</i>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
+        ],
+    },
+    'help_utility_tools': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+      ⚡ <b>𝐓𝐨𝐨𝐥𝐬 &amp; 𝐈𝐧𝐟𝐨</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <code>/ping</code> — Latency, uptime &amp; RAM status
+• <code>/time</code> — Live IST &amp; UTC clock
+• <code>/id</code> • <code>/userid</code> — User identity card
+• <code>/weather &lt;city&gt;</code> — Live weather report
+
+━━━━━━━━━━━━━━━━━━━━
+🌍 <i>Fast • Clean • Mist-styled</i>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
         ],
     },
     'help_utility_hunt': {
@@ -314,36 +370,32 @@ MENU_PAGES: dict[str, dict] = {
 
 🌙 <b>Hunt • Guess • Earn • Collect</b>
 
-⚔️ <b>Mystery Hunts</b>
-🎯 Guess hidden Demon Slayers
-💎 Earn Slayer Points
-🔥 Build winning streaks
-
-👤 <b>Slayer Profile</b>
-🏆 <b>Global Rankings</b>
-🏪 <b>Slayer Store</b>
-🎒 <b>Inventory & Collection</b>
-🏅 <b>Achievements & Badges</b>
+• <code>/g &lt;name&gt;</code> — Guess the hidden Demon Slayer
+• <code>/balance</code> — Check Slayer Points
+• <code>/profile</code> — View rank, streaks &amp; badge
+• <code>/top5</code> — Global Top 5 Slayers
+• <code>/huntstats</code> — Group hunt stats
+• <code>/store</code> • <code>/buy &lt;id&gt;</code> — Slayer Store
+• <code>/inventory</code> • <code>/equipbadge &lt;id&gt;</code> — Collection
 
 ━━━━━━━━━━━━━━━━━━━━
-
 ✨ <i>Select a section below.</i>
 """,
         'buttons': [
             [
-                {'text': ' ⚔️ 𝐇𝐮𝐧𝐭', 'callback_data': 'help_utility_hunt_commands', 'style': 'primary'},
-                {'text': ' 🏪 𝐒𝐭𝐨𝐫𝐞', 'callback_data': 'help_utility_hunt_store', 'style': 'primary'},
+                {'text': '⚔️ 𝐇𝐮𝐧𝐭', 'callback_data': 'help_utility_hunt_commands', 'style': 'primary'},
+                {'text': '🏪 𝐒𝐭𝐨𝐫𝐞', 'callback_data': 'help_utility_hunt_store', 'style': 'primary'},
             ],
             [
-                {'text': ' 👤 𝐏𝐫𝐨𝐟𝐢𝐥𝐞', 'callback_data': 'help_utility_hunt_profile', 'style': 'primary'},
-                {'text': ' 🎒 𝐈𝐧𝐯𝐞𝐧𝐭𝐨𝐫𝐲', 'callback_data': 'help_utility_hunt_inventory', 'style': 'primary'},
+                {'text': '👤 𝐏𝐫𝐨𝐟𝐢𝐥𝐞', 'callback_data': 'help_utility_hunt_profile', 'style': 'primary'},
+                {'text': '🎒 𝐈𝐧𝐯𝐞𝐧𝐭𝐨𝐫𝐲', 'callback_data': 'help_utility_hunt_inventory', 'style': 'primary'},
             ],
             [
-                {'text': ' 🏆 𝐑𝐚𝐧𝐤𝐢𝐧𝐠', 'callback_data': 'help_utility_hunt_ranking', 'style': 'primary'},
-                {'text': ' 🏅 𝐀𝐜𝐡𝐢𝐞𝐯𝐞𝐦𝐞𝐧𝐭𝐬', 'callback_data': 'help_utility_hunt_achievements', 'style': 'primary'},
+                {'text': '🏆 𝐑𝐚𝐧𝐤𝐢𝐧𝐠', 'callback_data': 'help_utility_hunt_ranking', 'style': 'primary'},
+                {'text': '🏅 𝐀𝐜𝐡𝐢𝐞𝐯𝐞𝐦𝐞𝐧𝐭𝐬', 'callback_data': 'help_utility_hunt_achievements', 'style': 'primary'},
             ],
             [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
             ],
         ],
     },
@@ -353,29 +405,16 @@ MENU_PAGES: dict[str, dict] = {
        ⚔️ <b>𝐇𝐮𝐧𝐭 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-⚔️ <code>/g &lt;name&gt;</code>
-<i>Guess the hidden Demon Slayer.</i>
-
-💎 <code>/balance</code>
-<i>Check Slayer Points & hunting progress.</i>
-
-👤 <code>/profile</code>
-<i>View your Slayer Profile, rank & badge.</i>
-
-🏆 <code>/top5</code>
-<i>View the Global Top 5 Slayers.</i>
-
-📊 <code>/huntstats</code>
-<i>View your group's hunt statistics.</i>
-
-━━━━━━━━━━━━━━━━━━━━
+• <code>/g &lt;name&gt;</code> — Guess the hidden Slayer
+• <code>/balance</code> — Check Slayer Points &amp; progress
+• <code>/profile</code> — View Slayer Profile &amp; badge
+• <code>/top5</code> — Global Top 5 Slayers
+• <code>/huntstats</code> — Group hunt statistics
 
 🔥 <i>Hunt faster. Guess smarter. Rise higher.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'}],
         ],
     },
     'help_utility_hunt_store': {
@@ -384,26 +423,15 @@ MENU_PAGES: dict[str, dict] = {
           🏪 <b>𝐒𝐥𝐚𝐲𝐞𝐫 𝐒𝐭𝐨𝐫𝐞</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🏪 <code>/store</code>
-<i>Browse available Slayer Store items.</i>
-
-🛒 <code>/buy &lt;item id&gt;</code>
-<i>Purchase an item using Slayer Points.</i>
-
-🎒 <code>/inventory</code>
-<i>View your collected items.</i>
-
-🎖️ <code>/equipbadge &lt;item id&gt;</code>
-<i>Equip a badge from your collection.</i>
-
-━━━━━━━━━━━━━━━━━━━━
+• <code>/store</code> — Browse Slayer Store items
+• <code>/buy &lt;item id&gt;</code> — Purchase an item
+• <code>/inventory</code> — View collected items
+• <code>/equipbadge &lt;item id&gt;</code> — Equip a badge
 
 💎 <i>Earn points. Build your collection.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'}],
         ],
     },
     'help_utility_hunt_profile': {
@@ -412,28 +440,13 @@ MENU_PAGES: dict[str, dict] = {
           👤 <b>𝐒𝐥𝐚𝐲𝐞𝐫 𝐏𝐫𝐨𝐟𝐢𝐥𝐞</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-👤 <code>/profile</code>
-
-View your complete Slayer Profile.
-
-💎 Slayer Points
-🏆 Rank
-⚔️ Hunts Won
-🎯 Total Guesses
-🔥 Win Streak
-🏅 Best Streak
-🎖️ Equipped Badge
-🎒 Collection
-🏪 Store Statistics
-
-━━━━━━━━━━━━━━━━━━━━
+• <code>/profile</code> — Points, Rank, Hunts Won,
+  Total Guesses, Win Streak, Best Streak &amp; Badge
 
 ✨ <i>Build your Slayer legacy.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'}],
         ],
     },
     'help_utility_hunt_inventory': {
@@ -442,26 +455,13 @@ View your complete Slayer Profile.
           🎒 <b>𝐈𝐧𝐯𝐞𝐧𝐭𝐨𝐫𝐲</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🎒 <code>/inventory</code>
-
-View your Slayer Store collection.
-
-🏪 Purchased Items
-🎖️ Collected Badges
-💎 Purchase Statistics
-🏅 Equipped Badge
-
-🎖️ <code>/equipbadge &lt;item id&gt;</code>
-<i>Equip a badge from your collection.</i>
-
-━━━━━━━━━━━━━━━━━━━━
+• <code>/inventory</code> — View collected badges &amp; items
+• <code>/equipbadge &lt;item id&gt;</code> — Equip a badge
 
 ✨ <i>Collect them all.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'}],
         ],
     },
     'help_utility_hunt_ranking': {
@@ -470,26 +470,12 @@ View your Slayer Store collection.
           🏆 <b>𝐒𝐥𝐚𝐲𝐞𝐫 𝐑𝐚𝐧𝐤𝐢𝐧𝐠</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🏆 <code>/top5</code>
-
-View the Global Top 5 Slayers.
-
-🌍 Rankings are shared across
-all groups.
-
-💎 Earn more Slayer Points
-⚔️ Win more hunts
-🔥 Build your streak
-🏆 Climb the leaderboard
-
-━━━━━━━━━━━━━━━━━━━━
+• <code>/top5</code> — View the Global Top 5 Slayers
 
 👑 <i>Only the strongest reach the top.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'}],
         ],
     },
     'help_utility_hunt_achievements': {
@@ -498,26 +484,13 @@ all groups.
         🏅 <b>𝐀𝐜𝐡𝐢𝐞𝐯𝐞𝐦𝐞𝐧𝐭𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🏅 Earn achievements by winning
-hunts and building your Slayer record.
-
-⚔️ Hunt Wins
-🔥 Win Streaks
-🏆 Best Streak
-💎 Slayer Progress
-🎖️ Badges & Collection
-
-👤 Your achievements can be viewed
-through <code>/profile</code>.
-
-━━━━━━━━━━━━━━━━━━━━
+Earn achievements via Hunt Wins, Streaks,
+Slayer Points &amp; Badges. View them in <code>/profile</code>.
 
 🔥 <i>Every hunt brings you closer to glory.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_hunt', 'style': 'danger'}],
         ],
     },
     'help_utility_chat': {
@@ -526,28 +499,16 @@ through <code>/profile</code>.
           💬 <b>𝐀𝐈 𝐂𝐡𝐚𝐭</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🤖 <b>Muichiro AI</b>
+• Just talk to Muichiro naturally
+  <i>Includes random context-aware emoji reactions!</i>
+• <code>/creset</code> — Reset your conversation history
+• <code>/personality</code> — Choose Muichiro's personality
+• <code>/mood</code> — Choose Muichiro's mood
 
-💬 Just talk to Muichiro
-<i>Chat naturally with the bot.</i>
-
-🧹 /creset
-<i>Reset your conversation.</i>
-
-🎭 /personality
-<i>Choose Muichiro's personality.</i>
-
-🌤️ /mood
-<i>Choose Muichiro's mood.</i>
-
-━━━━━━━━━━━━━━━━━━━━
-
-✨ <i>Chat naturally with Muichiro.</i>
+✨ <i>Natural, reactive &amp; memory-aware.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
         ],
     },
     'help_utility_translate': {
@@ -556,25 +517,17 @@ through <code>/profile</code>.
         🌐 <b>𝐓𝐫𝐚𝐧𝐬𝐥𝐚𝐭𝐨𝐫</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🌍 <b>/tr</b>
+• <code>/tr &lt;language&gt;</code> (reply to a message)
 
 <blockquote>
-Translate text into different
-languages quickly and easily.
+Translate text into different languages
+quickly and easily.
 </blockquote>
-
-💡 <b>Usage</b>
-
-<code>/tr [reply] [language]</code>
-
-━━━━━━━━━━━━━━━━━━━━
 
 ⚡ <i>Fast • Simple • Multilingual</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
         ],
     },
     'help_utility_solver': {
@@ -583,27 +536,15 @@ languages quickly and easily.
       🧠 <b>𝐐𝐮𝐞𝐬𝐭𝐢𝐨𝐧 𝐒𝐨𝐥𝐯𝐞𝐫</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-📸 <b>/solve</b>
+• <code>/solve</code> — Reply to a question picture or text
 
-Send a question picture and
-Muichiro will analyze it and
-provide a solution.
-
-✨ Supports:
-
-• Mathematics
-• Physics
-• Chemistry
-• General questions
-
-━━━━━━━━━━━━━━━━━━━━
+✨ Supports Mathematics, Physics, Chemistry
+and General Questions.
 
 🧠 <i>Snap it • Send it • Solve it</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
         ],
     },
     'help_utility_games': {
@@ -612,40 +553,34 @@ provide a solution.
           🎮 <b>𝐆𝐚𝐦𝐞𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🎮 <b>Muichiro Games</b>
-
-❌ Tic Tac Toe ⭕
-🃏 Uno 🃏
-🪨 Rock Paper Scissors 📄
-🔴 Connect 4 🟡
-♟️ Chess ♟️
+<blockquote>
+❌ <b>Tic Tac Toe</b> — 1v1 &amp; vs Bot
+🪨 <b>Rock Paper Scissors</b> — 1v1 &amp; vs Bot
+🔴 <b>Connect 4</b> — 1v1 &amp; vs Bot
+🃏 <b>Uno</b> — Multiplayer card battle
+</blockquote>
 
 ━━━━━━━━━━━━━━━━━━━━
-
-🎮 <i>Challenge your friends, or try to beat Me!</i>
+🎮 <i>Challenge your friends or beat Muichiro!</i>
 """,
         'buttons': [
             [
-                {'text': '❌Tic Tac Toe⭕', 'callback_data': 'help_utility_games_ttt', 'style': 'primary'},
-                {'text': '🤖Tic Tac Toe Bot', 'callback_data': 'help_utility_games_tttbot', 'style': 'primary'},
+                {'text': '❌ 𝐓𝐢𝐜 𝐓𝐚𝐜 𝐓𝐨𝐞', 'callback_data': 'help_utility_games_ttt', 'style': 'primary'},
+                {'text': '🤖 𝐓𝐓𝐓 𝐁𝐨𝐭', 'callback_data': 'help_utility_games_tttbot', 'style': 'primary'},
             ],
             [
-                {'text': '🪨Rock Paper Scissors📄', 'callback_data': 'help_utility_games_rps', 'style': 'primary'},
-                {'text': '🤖RPS Bot', 'callback_data': 'help_utility_games_rpsbot', 'style': 'primary'},
+                {'text': '🪨 𝐑𝐏𝐒', 'callback_data': 'help_utility_games_rps', 'style': 'primary'},
+                {'text': '🤖 𝐑𝐏𝐒 𝐁𝐨𝐭', 'callback_data': 'help_utility_games_rpsbot', 'style': 'primary'},
             ],
             [
-                {'text': '🔴Connect 4', 'callback_data': 'help_utility_games_connect4', 'style': 'primary'},
-                {'text': '🤖Connect 4 Bot', 'callback_data': 'help_utility_games_connect4bot', 'style': 'primary'},
+                {'text': '🔴 𝐂𝐨𝐧𝐧𝐞𝐜𝐭 𝟒', 'callback_data': 'help_utility_games_connect4', 'style': 'primary'},
+                {'text': '🤖 𝐂𝐨𝐧𝐧𝐞𝐜𝐭 𝟒 𝐁𝐨𝐭', 'callback_data': 'help_utility_games_connect4bot', 'style': 'primary'},
             ],
             [
-                {'text': '♟️Chess', 'callback_data': 'help_utility_games_chess', 'style': 'primary'},
-                {'text': '🤖Chess Bot', 'callback_data': 'help_utility_games_chessbot', 'style': 'primary'},
+                {'text': '🃏 𝐔𝐧𝐨 🃏', 'callback_data': 'help_utility_games_uno', 'style': 'success'},
             ],
             [
-                {'text': '🃏Uno🃏', 'callback_data': 'help_utility_games_uno', 'style': 'primary'},
-            ],
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
             ],
         ],
     },
@@ -655,24 +590,13 @@ provide a solution.
           ❌ <b>𝐓𝐢𝐜 𝐓𝐚𝐜 𝐓𝐨𝐞</b> ⭕
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🧾 <b>Commands</b>
+• <code>/ttt</code> — Start a two-player game
 
-<code>/ttt</code> — Start a new game
-<code>/endttt</code> — End the current game
-
-<blockquote>
-❌⭕ <b>Tic Tac Toe</b> is a classic
-two-player game played on a 3×3 grid.
-
-Get three of your marks in a
-horizontal, vertical, or diagonal
-row to win.
-</blockquote>
+Get three marks in a row horizontally,
+vertically, or diagonally to win.
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
         ],
     },
     'help_utility_games_tttbot': {
@@ -681,20 +605,11 @@ row to win.
        🤖 <b>𝐓𝐢𝐜 𝐓𝐚𝐜 𝐓𝐨𝐞 𝐁𝐨𝐭</b> ⭕
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🧾 <b>Commands</b>
-
-<code>/tttbot</code> — Start a new game
-<code>/endtttbot</code> — End the current game
-
-<blockquote>
-🤖 Play Tic Tac Toe against
-Muichiro's AI and try to defeat it!
-</blockquote>
+• <code>/tttbot</code> — Start a match vs Muichiro
+• <code>/endtttbot</code> — End the current game
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
         ],
     },
     'help_utility_games_rps': {
@@ -703,21 +618,11 @@ Muichiro's AI and try to defeat it!
      🪨 <b>𝐑𝐨𝐜𝐤 𝐏𝐚𝐩𝐞𝐫 𝐒𝐜𝐢𝐬𝐬𝐨𝐫𝐬</b> 📄
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🧾 <b>Commands</b>
-
-<code>/rps</code> — Start a new game
-<code>/endrps</code> — End the current game
-
-<blockquote>
-🪨 Rock beats scissors.
-📄 Paper beats rock.
-✂️ Scissors beats paper.
-</blockquote>
+• <code>/rps</code> — Start a two-player match
+• <code>/endrps</code> — End the current game
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
         ],
     },
     'help_utility_games_rpsbot': {
@@ -726,20 +631,11 @@ Muichiro's AI and try to defeat it!
     🤖 <b>𝐑𝐨𝐜𝐤 𝐏𝐚𝐩𝐞𝐫 𝐒𝐜𝐢𝐬𝐬𝐨𝐫𝐬 𝐁𝐨𝐭</b> 📄
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🧾 <b>Commands</b>
-
-<code>/rpsbot</code> — Start a new game
-<code>/endrpsbot</code> — End the current game
-
-<blockquote>
-🤖 Challenge Muichiro's AI in
-a game of Rock Paper Scissors!
-</blockquote>
+• <code>/rpsbot</code> — Challenge Muichiro AI
+• <code>/endrpsbot</code> — End the current game
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
         ],
     },
     'help_utility_games_connect4': {
@@ -748,21 +644,11 @@ a game of Rock Paper Scissors!
           🔴 <b>𝐂𝐨𝐧𝐧𝐞𝐜𝐭 𝟒</b> 🟡
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🧾 <b>Commands</b>
-
-<code>/connect4</code> — Start a new game
-<code>/endconnect4</code> — End the current game
-
-<blockquote>
-🔴🟡 Connect four discs in a
-horizontal, vertical, or diagonal
-line before your opponent.
-</blockquote>
+• <code>/connect4</code> — Start a two-player match
+• <code>/endconnect4</code> — End the current game
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
         ],
     },
     'help_utility_games_connect4bot': {
@@ -771,65 +657,11 @@ line before your opponent.
        🤖 <b>𝐂𝐨𝐧𝐧𝐞𝐜𝐭 𝟒 𝐁𝐨𝐭</b> 🟡
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🧾 <b>Commands</b>
-
-<code>/connect4bot</code> — Start a new game
-<code>/endconnect4bot</code> — End the current game
-
-<blockquote>
-🤖 Challenge Muichiro's AI in
-Connect 4 and try to outsmart it!
-</blockquote>
+• <code>/connect4bot</code> — Challenge Muichiro AI
+• <code>/endconnect4bot</code> — End the current game
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
-        ],
-    },
-    'help_utility_games_chess': {
-        'caption': """
-╭━━━━━━━━━━━━━━━━━━━━╮
-            🎯 <b>𝐂𝐡𝐞𝐬𝐬</b>
-╰━━━━━━━━━━━━━━━━━━━━╯
-
-🧾 <b>Commands</b>
-
-<code>/chess</code> — Start a new game
-<code>/endchess</code> — End the current game
-
-<blockquote>
-♟️ <b>Chess</b> is a two-player
-strategy game. Checkmate the
-opponent's king to win.
-</blockquote>
-""",
-        'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
-        ],
-    },
-    'help_utility_games_chessbot': {
-        'caption': """
-╭━━━━━━━━━━━━━━━━━━━━╮
-          🤖 <b>𝐂𝐡𝐞𝐬𝐬 𝐁𝐨𝐭</b> 🏁
-╰━━━━━━━━━━━━━━━━━━━━╯
-
-🧾 <b>Commands</b>
-
-<code>/chessbot</code> — Start a new game
-<code>/endchessbot</code> — End the current game
-
-<blockquote>
-🤖 Challenge Muichiro's Chess AI
-and try to checkmate it!
-</blockquote>
-""",
-        'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
         ],
     },
     'help_utility_games_uno': {
@@ -838,21 +670,11 @@ and try to checkmate it!
              🃏 <b>𝐔𝐧𝐨</b> 🃏
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🧾 <b>Commands</b>
-
-<code>/uno</code> — Start a new game
-<code>/enduno</code> — End the current game
-
-<blockquote>
-🃏 Match cards by color or number
-and be the first player to empty
-your hand.
-</blockquote>
+• <code>/uno</code> — Start a multiplayer Uno match
+• <code>/enduno</code> — End the current game
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
         ],
     },
     'help_utility_mystery': {
@@ -861,22 +683,14 @@ your hand.
           🔐 <b>𝐌𝐲𝐬𝐭𝐞𝐫𝐲</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🎭 <b>Mystery Member</b>
-
-🔐 /mystery
-<i>Choose a mystery member.</i>
-
-❓ /guess
-<i>Guess who the mystery member is.</i>
-
-━━━━━━━━━━━━━━━━━━━━
+• <code>/mystery</code> — Pick today's mystery member
+• <code>/guess</code> — Guess who it is
+• <code>/reveal</code> — Reveal the mystery member
 
 👀 <i>Think you can figure it out?</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
         ],
     },
     'help_utility_awards': {
@@ -885,20 +699,12 @@ your hand.
          🎖️ <b>𝐀𝐰𝐚𝐫𝐝𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🏆 <b>/awards</b>
-
-See your group's daily activity
-awards and discover its most
-active members.
-
-━━━━━━━━━━━━━━━━━━━━
+• <code>/awards</code> — Group daily activity leaderboard
 
 ✨ <i>Stay active. Earn your place.</i>
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
         ],
     },
     'help_utility_weather': {
@@ -907,34 +713,47 @@ active members.
           🌦️ <b>𝐖𝐞𝐚𝐭𝐡𝐞𝐫</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🌦️ <b>/weather</b>
-
-Check the weather of a city.
-
-━━━━━━━━━━━━━━━━━━━━
-
-🌍 <i>Useful information,
-right at your fingertips.</i>
+• <code>/weather &lt;city&gt;</code> — Live city weather report
 """,
         'buttons': [
-            [
-                {'text': ' ⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
-            ],
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
+        ],
+    },
+    'help_owner': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+      👑 <b>𝐎𝐰𝐧𝐞𝐫 𝐂𝐨𝐧𝐭𝐫𝐨𝐥 𝐑𝐨𝐨𝐦</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+<blockquote>
+• <code>/control</code> • <code>/controlroom</code> — Interactive HQ panel
+• <code>/musicconnection annie|hep</code> — Switch music API
+• <code>/sendall &lt;msg&gt;</code> — Global broadcast
+• <code>/users</code> • <code>/groups</code> — User &amp; group counts
+• <code>/startallhunts</code> • <code>/testhunt</code> — Hunt controls
+</blockquote>
+
+━━━━━━━━━━━━━━━━━━━━
+🔐 <b>Owner Only</b> • Live RAM trim, temp cleanup,
+maintenance mode, reactions &amp; AutoPlay defaults.
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'}],
         ],
     },
 }
 
 MAIN_MENU_BUTTONS: list[list[dict]] = [
     [
-        {'text': '፠ 𝐇𝐞𝐥𝐩 & 𝘾𝙈𝘿𝙨 ፠', 'callback_data': 'help_menu', 'style': 'primary'},
+        {'text': '፠ 𝐇𝐞𝐥𝐩 & 𝐂𝐌𝐃𝐬 ፠', 'callback_data': 'help_menu', 'style': 'primary'},
     ],
     [
-        {'text': ' ➕𝐀𝐝𝐝 𝐌𝐞➕', 'url': 'https://t.me/MuichiroX02_bot?startgroup=true', 'style': 'success'},
-        {'text': ' 👤𝐎𝐰𝐧𝐞𝐫👤', 'url': 'https://t.me/NyxLuciferX02', 'style': 'danger'},
+        {'text': '➕ 𝐀𝐝𝐝 𝐌𝐞 ➕', 'url': 'https://t.me/MuichiroX02_bot?startgroup=true', 'style': 'success'},
+        {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'https://t.me/NyxLuciferX02', 'style': 'danger'},
     ],
     [
-        {'text': ' 📢𝐔𝐩𝐝𝐚𝐭𝐞𝐬📢', 'url': 'https://t.me/MuichiroUpdates', 'style': 'primary'},
-        {'text': ' 🌐𝐒𝐮𝐩𝐩𝐨𝐫𝐭🌐', 'url': 'https://t.me/MuichiroSupport', 'style': 'primary'},
+        {'text': '📢 𝐔𝐩𝐝𝐚𝐭𝐞𝐬', 'url': 'https://t.me/MuichiroUpdates', 'style': 'primary'},
+        {'text': '🌐 𝐒𝐮𝐩𝐩𝐨𝐫𝐭', 'url': 'https://t.me/MuichiroSupport', 'style': 'primary'},
     ],
 ]
 
@@ -943,17 +762,16 @@ MAIN_MENU_CAPTION = """
       👋 <b>𝐇𝐞𝐥𝐥𝐨 {mention}</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-I'm <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b> 😎
+I'm <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b> 🌫️✨
 
 <blockquote>
-🍭 You can add me to your group and
-use my commands to manage your
-group, play games, chat with me,
-and more....!
+🎵 <b>𝐌𝐮𝐬𝐢𝐜</b> • VC, AutoPlay, Loop &amp; Favs
+🛡️ <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧</b> • Zombies, Ban, Mute &amp; Welcome
+🎨 <b>𝐅𝐨𝐧𝐭 𝐒𝐭𝐮𝐝𝐢𝐨</b> • 30+ stylish Unicode fonts
+💬 <b>𝐀𝐈 𝐂𝐡𝐚𝐭</b> • Smart replies + emoji reactions
+🎮 <b>𝐆𝐚𝐦𝐞𝐬 &amp; 𝐇𝐮𝐧𝐭</b> • UNO, TTT, RPS, C4 &amp; Slayer Hunt
 </blockquote>
 
 ━━━━━━━━━━━━━━━━━━━━
-
-✨ <i>Click on Help & Commands to
-get my full list of features.</i>
+✨ <i>Tap <b>Help &amp; CMDs</b> to view every command.</i>
 """

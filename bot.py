@@ -1,7 +1,7 @@
 """MuichiroXMusic Telegram bot entrypoint.
 
 Builds the python-telegram-bot Application and registers all command,
-message, callback, and chat-member handlers from the organized packages.
+message, callback, chat-member, maintenance-guard, and error handlers.
 """
 
 # Authorised by NyxLuciferX02
@@ -11,6 +11,7 @@ import os
 from telegram import BotCommand
 from telegram.ext import (
     Application,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     ChatMemberHandler,
     CommandHandler,
@@ -19,7 +20,9 @@ from telegram.ext import (
 )
 
 # core.config calls load_dotenv() before database/client modules read env vars.
-from core.config import BOT_TOKEN
+from core.config import BOT_TOKEN, OWNER_ID
+from core.error_handler import global_error_handler
+from core.owner_settings import get_setting
 from event_handlers.welcome import (
     debug_updates,
     setwelcome,
@@ -40,12 +43,6 @@ from features.demonslayer_hunt import (
     store_command,
     testhunt_command,
     top5_command,
-)
-from games.chess_game import chess_callback, chess_command, endchess_command
-from games.chessbot import (
-    chessbot_callback,
-    chessbot_command,
-    endchessbot_command,
 )
 from games.connect4bot import (
     connect4bot_callback,
@@ -75,6 +72,8 @@ from handlers.ai_chat import (
     personality_mood_callback,
 )
 from handlers.awards import awards_command
+from handlers.control_room import control_room_callback, control_room_command
+from handlers.fonts import font_callback, font_command
 from handlers.moderation import (
     admins_handler,
     ban,
@@ -98,10 +97,47 @@ from handlers.tracking import (
     track_group_activity,
 )
 from handlers.translate import translate
-from handlers.utilities import id, sticker_reply, time_command, user_id_handler, weather
+from handlers.utilities import (
+    id,
+    ping_command,
+    sticker_reply,
+    time_command,
+    user_id_handler,
+    weather,
+)
+from handlers.zombies import zombies_callback, zombies_command
 from music.handlers import get_handlers as get_music_handlers
 
 app = None
+
+_MAINTENANCE_ALLOWED = {"/start", "/help", "/control", "/controlroom"}
+
+
+async def _maintenance_guard(update, context) -> None:
+    """Pause non-owner commands cleanly while owner maintenance mode is ON."""
+    if not get_setting("maintenance_mode", False):
+        return
+    user = update.effective_user
+    if user and int(user.id) == int(OWNER_ID):
+        return
+    msg = update.effective_message
+    if not msg:
+        return
+    text = (msg.text or "").strip()
+    if not text.startswith("/"):
+        return
+    cmd = text.split(maxsplit=1)[0].split("@", 1)[0].lower()
+    if cmd in _MAINTENANCE_ALLOWED:
+        return
+    try:
+        await msg.reply_text(
+            "🛠️ <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨 𝐢𝐬 𝐮𝐧𝐝𝐞𝐫 𝐦𝐚𝐢𝐧𝐭𝐞𝐧𝐚𝐧𝐜𝐞.</b>\n"
+            "<i>Please try again shortly.</i>",
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+    raise ApplicationHandlerStop
 
 
 async def post_init(application):
@@ -109,19 +145,28 @@ async def post_init(application):
     commands = [
         BotCommand("start", "Open Muichiro's main menu"),
         BotCommand("help", "Open help & commands"),
-        BotCommand("musicconnection", "Owner: change global music source"),
         BotCommand("play", "Play music in voice chat"),
-        BotCommand("audio", "Get a song as audio"),
+        BotCommand("vplay", "Play video in voice chat"),
+        BotCommand("audio", "Download a song as audio"),
+        BotCommand("video", "Download a video"),
+        BotCommand("autoplay", "Toggle similar-song AutoPlay"),
         BotCommand("pause", "Pause music"),
         BotCommand("resume", "Resume music"),
         BotCommand("skip", "Skip the current track"),
+        BotCommand("loop", "Loop the current track"),
         BotCommand("stop", "Stop music & clear queue"),
         BotCommand("queue", "View the music queue"),
-        BotCommand("time", "Show the current time"),
-        BotCommand("weather", "Check the weather"),
+        BotCommand("fav", "View favourite songs"),
+        BotCommand("font", "Convert text to stylish fonts"),
+        BotCommand("zombies", "Remove deleted group accounts"),
+        BotCommand("ping", "Check latency, uptime & RAM"),
+        BotCommand("time", "Show current IST & UTC time"),
+        BotCommand("weather", "Check city weather"),
         BotCommand("personality", "Choose my personality"),
         BotCommand("mood", "Choose my mood"),
         BotCommand("creset", "Reset AI chat history"),
+        BotCommand("control", "Owner: open control room"),
+        BotCommand("musicconnection", "Owner: switch global music API"),
     ]
 
     try:
@@ -133,6 +178,9 @@ async def post_init(application):
 
 def register_handlers(application: Application) -> None:
     """Attach all bot handlers preserving original groups and ordering."""
+    # Global maintenance mode gate (Owner bypasses)
+    application.add_handler(MessageHandler(filters.COMMAND, _maintenance_guard), group=-200)
+
     # Debug / welcome / membership / passive tracking
     # Keep verbose update logging opt-in to avoid SQLite write amplification on Render.
     if os.getenv("DEBUG_UPDATES", "").strip().lower() in {"1", "true", "yes"}:
@@ -158,18 +206,29 @@ def register_handlers(application: Application) -> None:
         group=-100,
     )
 
-    # Core menus
+    # Core menus & Owner Control Room
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler(["control", "controlroom"], control_room_command))
+    application.add_handler(CallbackQueryHandler(control_room_callback, pattern=r"^ctrl:"))
 
     # Music / VC handlers (callback prefix: "music:")
     for music_handler in get_music_handlers():
         application.add_handler(music_handler)
 
+    # Font Studio (callback prefix: "font:")
+    application.add_handler(CommandHandler(["font", "fonts"], font_command))
+    application.add_handler(CallbackQueryHandler(font_callback, pattern=r"^font:"))
+
+    # Zombie cleaner (callback prefix: "zombies:")
+    application.add_handler(CommandHandler("zombies", zombies_command))
+    application.add_handler(CallbackQueryHandler(zombies_callback, pattern=r"^zombies:"))
+
     # AI chat & personality/mood controls
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
 
     # Utilities & moderation
+    application.add_handler(CommandHandler("ping", ping_command))
     application.add_handler(CommandHandler("time", time_command))
     application.add_handler(CommandHandler("id", id))
     application.add_handler(CommandHandler("weather", weather))
@@ -252,7 +311,7 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CommandHandler("solve", solve))
     application.add_handler(CommandHandler("users", users_command))
 
-    # Multiplayer & bot games
+    # Multiplayer & bot games (chess removed)
     application.add_handler(CommandHandler("rps", rps_command))
     application.add_handler(CommandHandler("endrps", end_rps_command))
     application.add_handler(
@@ -268,16 +327,6 @@ def register_handlers(application: Application) -> None:
     application.add_handler(
         CallbackQueryHandler(connect4_callback, pattern=r"^c4_(join|move|cancel):")
     )
-
-    application.add_handler(CommandHandler("chess", chess_command))
-    application.add_handler(CommandHandler("endchess", endchess_command))
-    application.add_handler(
-        CallbackQueryHandler(chess_callback, pattern=r"^chess_(join|move|cancel):")
-    )
-
-    application.add_handler(CommandHandler("chessbot", chessbot_command))
-    application.add_handler(CommandHandler("endchessbot", endchessbot_command))
-    application.add_handler(CallbackQueryHandler(chessbot_callback, pattern=r"^cb_"))
 
     application.add_handler(CommandHandler("tttbot", tttbot_command))
     application.add_handler(CommandHandler("endtttbot", endtttbot_command))
@@ -296,6 +345,9 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CommandHandler("guess", guess))
     application.add_handler(CommandHandler("reveal", reveal))
 
+    # Global error handler catching unhandled exceptions across all handlers
+    application.add_error_handler(global_error_handler)
+
 
 def main():
     global app
@@ -312,6 +364,7 @@ def main():
 
     print("Database Loaded ✅")
     print("Handlers Loaded ✅")
+    print("Global Error Handler Loaded ✅")
     print("Webhook mode ready 🌐")
     print("Demonslayer hunt ready")
     return app

@@ -8,6 +8,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from core.database import cursor, db
+from core.error_handler import safe_handler
+from core.ui_polish import react_random
 from handlers.menu_pages import MAIN_MENU_BUTTONS, MAIN_MENU_CAPTION, MENU_PAGES
 
 
@@ -18,6 +20,7 @@ def _build_keyboard(rows: list[list[dict]]) -> InlineKeyboardMarkup:
     )
 
 
+@safe_handler("Start menu")
 async def start(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
@@ -27,6 +30,7 @@ async def start(
         return
 
     user = update.effective_user
+    await react_random(update.message, "start")
 
     # ------------------------------------------
     # START MENU BUTTONS
@@ -93,12 +97,12 @@ I'm <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b> 😎
     # ------------------------------------------
 
     if media_type == "photo":
-        base_loading = "🖼️ <b>Downloading start image</b>"
+        base_loading = "🌫️ <b>𝐒𝐮𝐦𝐦𝐨𝐧𝐢𝐧𝐠 𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b>"
     else:
-        base_loading = "🎬 <b>Downloading start video</b>"
+        base_loading = "🎬 <b>𝐒𝐮𝐦𝐦𝐨𝐧𝐢𝐧𝐠 𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b>"
 
     loading_message = await update.message.reply_text(
-        f"{base_loading}.",
+        f"{base_loading} ▱▱▱",
         parse_mode="HTML"
     )
 
@@ -108,7 +112,7 @@ I'm <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b> 😎
 
     async def animate_loading():
 
-        dots = [".", "..", "..."]
+        frames = ["▱▱▱", "▰▱▱", "▰▰▱", "▰▰▰"]
         index = 0
 
         while True:
@@ -116,20 +120,20 @@ I'm <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b> 😎
             try:
 
                 await loading_message.edit_text(
-                    f"{base_loading}{dots[index]}",
+                    f"{base_loading} <code>{frames[index]}</code>",
                     parse_mode="HTML"
                 )
 
-                index = (index + 1) % len(dots)
+                index = (index + 1) % len(frames)
 
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(0.45)
 
             except asyncio.CancelledError:
                 raise
 
             except Exception:
                 # Ignore temporary Telegram edit errors
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(0.45)
 
     loading_task = asyncio.create_task(
         animate_loading()
@@ -218,6 +222,7 @@ I'm <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨</b> 😎
                 pass
 
 
+@safe_handler("Menu navigation")
 async def button_callback(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
@@ -250,6 +255,7 @@ async def button_callback(
         return
 
 
+@safe_handler("Help menu")
 async def help_command(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
@@ -258,40 +264,58 @@ async def help_command(
     if not update.message:
         return
 
+    await react_random(update.message, "help")
+
     keyboard = [
         [
             InlineKeyboardButton(
-                " 📚 𝐎𝐩𝐞𝐧 𝐇𝐞𝐥𝐩 & 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬",
+                "📚 𝐎𝐩𝐞𝐧 𝐇𝐞𝐥𝐩 & 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬",
                 callback_data="help_menu",
                 style="primary"
             )
         ],
         [
             InlineKeyboardButton(
-                " 🎵 𝐌𝐮𝐬𝐢𝐜",
+                "🎵 𝐌𝐮𝐬𝐢𝐜",
                 callback_data="help_music",
                 style="success"
             ),
             InlineKeyboardButton(
-                " 📖 𝐅𝐮𝐥𝐥 𝐆𝐮𝐢𝐝𝐞",
-                url="https://t.me/MuichiroUpdates/24",
+                "🎨 𝐅𝐨𝐧𝐭𝐬",
+                callback_data="help_utility_fonts",
                 style="primary"
-            )
-        ]
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                "🛡️ 𝐆𝐫𝐨𝐮𝐩 𝐓𝐨𝐨𝐥𝐬",
+                callback_data="help_gc",
+                style="primary"
+            ),
+            InlineKeyboardButton(
+                "📖 𝐅𝐮𝐥𝐥 𝐆𝐮𝐢𝐝𝐞",
+                url="https://t.me/MuichiroUpdates/24",
+                style="success"
+            ),
+        ],
     ]
 
     text = """
-╭─〔 📖 Hᴇʟᴘ Cᴇɴᴛᴇʀ 〕
-│
-│ 💫 Cᴏᴍᴍᴀɴᴅs
-│ ⚙️ Fᴇᴀᴛᴜʀᴇs
-│ 🎮 Gᴀᴍᴇs
-│ 🛡️ Gʀᴏᴜᴘ Tᴏᴏʟs
-│ 🤖 Uᴛɪʟɪᴛɪᴇs
-│
-╰──────────────────
+╭━━━━━━━━━━━━━━━━━━━━╮
+    📖 <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨 • 𝐇𝐞𝐥𝐩 𝐂𝐞𝐧𝐭𝐞𝐫</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
 
-🌫️ <i>Everything you need, all in one place.</i>
+<blockquote>
+🎵 <b>𝐌𝐮𝐬𝐢𝐜</b> • <i>VC, AutoPlay, Loop, Favs</i>
+🛡️ <b>𝐆𝐂 𝐓𝐨𝐨𝐥𝐬</b> • <i>Moderation, Zombies, Welcome</i>
+🎨 <b>𝐔𝐭𝐢𝐥𝐢𝐭𝐲</b> • <i>Fonts, AI Chat, Solver, Translate</i>
+🎮 <b>𝐆𝐚𝐦𝐞𝐬</b> • <i>UNO, TTT, RPS, Connect 4</i>
+⚔️ <b>𝐇𝐮𝐧𝐭</b> • <i>Demon Slayer Mystery Hunt</i>
+👑 <b>𝐎𝐰𝐧𝐞𝐫</b> • <i>Live Control Room</i>
+</blockquote>
+
+━━━━━━━━━━━━━━━━━━━━
+🌫️ <i>Everything you need, styled &amp; all in one place.</i>
 """
 
     with open("assets/start/start.jpeg", "rb") as png:

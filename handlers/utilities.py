@@ -1,4 +1,4 @@
-"""General utility commands (time, id, userid, weather) and sticker replies."""
+"""General utility commands (ping, time, id, userid, weather) and sticker replies."""
 
 from datetime import datetime, timedelta, timezone
 import html
@@ -12,33 +12,78 @@ from telegram.constants import ChatAction, ParseMode
 from telegram.ext import CommandHandler, ContextTypes
 
 from core.config import API_KEY
+from core.error_handler import safe_handler
+from core import ram_manager
+from core.ui_polish import premium_card, react_random
 from handlers.moderation import _resolve_moderation_target
 
+_START_MONO = time.monotonic()
 _STICKER_CACHE_TTL = max(60, int(os.getenv("STICKER_CACHE_TTL", "3600")))
 _cached_stickers: list[str] = []
 _cached_stickers_until: float = 0.0
 
 
+def _format_uptime(seconds: float) -> str:
+    total = max(0, int(seconds))
+    days, rem = divmod(total, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, secs = divmod(rem, 60)
+    if days:
+        return f"{days}d {hours}h {minutes}m"
+    if hours:
+        return f"{hours}h {minutes}m {secs}s"
+    return f"{minutes}m {secs}s"
+
+
+@safe_handler("Ping")
+async def ping_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show bot latency, uptime, and RAM health."""
+    message = update.effective_message
+    if not message:
+        return
+    await react_random(message, "utility")
+    t0 = time.perf_counter()
+    sent = await message.reply_text("⚡ <b>Pinging Muichiro…</b>", parse_mode=ParseMode.HTML)
+    latency_ms = int((time.perf_counter() - t0) * 1000)
+    mem = ram_manager.get_memory_snapshot()
+    mem_icon = "🟢" if mem["status"] == "ok" else "🟡" if mem["status"] == "warning" else "🔴"
+    body = (
+        f"⚡ <b>Latency:</b> <code>{latency_ms} ms</code>\n"
+        f"⏱️ <b>Uptime:</b> <code>{_format_uptime(time.monotonic() - _START_MONO)}</code>\n"
+        f"{mem_icon} <b>RAM:</b> <code>{mem['rss_mb']} / {mem['limit_mb']} MB</code> ({mem['percent']}%)"
+    )
+    await sent.edit_text(
+        premium_card("Pong!", body, footer="Muichiro • Mist Engine", icon="🏓"),
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@safe_handler("Time")
 async def time_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show the current UTC and IST time."""
     message = update.effective_message
     if not message:
         return
+    await react_random(message, "utility")
     now_utc = datetime.now(timezone.utc)
     now_ist = now_utc + timedelta(hours=5, minutes=30)
+    body = (
+        f"🇮🇳 <b>IST:</b> <code>{now_ist.strftime('%Y-%m-%d %H:%M:%S')}</code>\n"
+        f"🌍 <b>UTC:</b> <code>{now_utc.strftime('%Y-%m-%d %H:%M:%S')}</code>"
+    )
     await message.reply_text(
-        "🕒 <b>Current Time</b>\n"
-        f"• <b>IST:</b> <code>{now_ist.strftime('%Y-%m-%d %H:%M:%S')}</code>\n"
-        f"• <b>UTC:</b> <code>{now_utc.strftime('%Y-%m-%d %H:%M:%S')}</code>",
+        premium_card("Current Time", body, footer="Live server clock", icon="🕒"),
         parse_mode=ParseMode.HTML,
     )
 
 
+@safe_handler("User ID")
 async def id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show the sender's ID, a replied user's ID, or a resolved username/ID."""
     message = update.effective_message
     if not message:
         return
+    await react_random(message, "utility")
 
     if message.reply_to_message and message.reply_to_message.from_user:
         target = message.reply_to_message.from_user
@@ -60,10 +105,13 @@ async def id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = html.escape(getattr(target, "full_name", None) or getattr(target, "first_name", None) or str(target.id))
     username = getattr(target, "username", None)
     username_text = f"@{html.escape(username)}" if username else "Not set"
-    await message.reply_text(
+    body = (
         f"👤 <b>Name:</b> {name}\n"
         f"🆔 <b>User ID:</b> <code>{target.id}</code>\n"
-        f"📛 <b>Username:</b> {username_text}",
+        f"📛 <b>Username:</b> {username_text}"
+    )
+    await message.reply_text(
+        premium_card("Identity Card", body, footer="Tap ID to copy", icon="🪪"),
         parse_mode=ParseMode.HTML,
     )
 
@@ -76,12 +124,17 @@ async def user_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
 user_id_handler = CommandHandler("userid", user_id)
 
 
+@safe_handler("Weather")
 async def weather(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if len(context.args) == 0:
-        await update.message.reply_text("Usage:\n/weather YOUR_CITY_NAME")
+        await update.message.reply_text(
+            "🌦️ <b>Usage:</b> <code>/weather &lt;city&gt;</code>",
+            parse_mode=ParseMode.HTML,
+        )
         return
 
+    await react_random(update.message, "utility")
     city = " ".join(context.args).strip()
     if not API_KEY:
         await update.message.reply_text("⚠️ Weather API key is not configured.")
@@ -106,13 +159,16 @@ async def weather(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     temp = data["main"]["temp"]
     humidity = data["main"]["humidity"]
-    description = data["weather"][0]["description"]
-
+    description = html.escape(str(data["weather"][0]["description"]).title())
+    body = (
+        f"🌍 <b>City:</b> {html.escape(city)}\n"
+        f"🌡️ <b>Temperature:</b> <code>{temp}°C</code>\n"
+        f"💧 <b>Humidity:</b> <code>{humidity}%</code>\n"
+        f"☁️ <b>Condition:</b> {description}"
+    )
     await update.message.reply_text(
-        f"🌍 City: {city}\n"
-        f"🌡 Temperature: {temp}°C\n"
-        f"💧 Humidity: {humidity}%\n"
-        f"☁ Weather: {description.title()}"
+        premium_card("Weather Report", body, footer="Live OpenWeather data", icon="🌦️"),
+        parse_mode=ParseMode.HTML,
     )
 
 
