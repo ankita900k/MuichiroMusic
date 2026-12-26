@@ -62,7 +62,7 @@ from games.rock_paper_scissors import (
 from games.rpsbot import endrpsbot_command, rpsbot_callback, rpsbot_command
 from games.tic_tac_toe import ttt_callback, ttt_command
 from games.tttbot import endtttbot_command, tttbot_callback, tttbot_command
-from games.uno import enduno_command, uno_callback, uno_command
+from games.uno import get_uno_handlers, uno_say_listener
 from handlers.admin import groups_command, sendall, users_command
 from handlers.ai_chat import (
     chat,
@@ -318,9 +318,16 @@ def register_handlers(application: Application) -> None:
         CallbackQueryHandler(rps_callback, pattern=r"^rps_(join|move:|next|cancel)")
     )
 
-    application.add_handler(CommandHandler("uno", uno_command))
-    application.add_handler(CommandHandler("enduno", enduno_command))
-    application.add_handler(CallbackQueryHandler(uno_callback, pattern=r"^uno_"))
+    # Inline UNO (UnuRobot-based: /uno, /unojoin, /unoleave, /unostart, /unosettings, etc.)
+    for uno_handler in get_uno_handlers():
+        application.add_handler(uno_handler)
+    application.add_handler(
+        MessageHandler(
+            filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,
+            uno_say_listener,
+        ),
+        group=-3,
+    )
 
     application.add_handler(CommandHandler("connect4", connect4_command))
     application.add_handler(CommandHandler("endconnect4", endconnect4_command))

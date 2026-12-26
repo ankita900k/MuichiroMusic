@@ -1,0 +1,49 @@
+{
+  "LABEL": "Minimalist",
+  "DESCRIPTION": "Classic deck plus the Mirror card to bounce +2/+4/Skip back to sender.",
+  "STICKERS": {},
+  "STICKERS_GREY": {},
+  "CARDS": {
+    "SPECIALS": ["draw_four", "colorchooser", "mirror"],
+    "SPECIALS_INFO": {
+      "draw_four": [4, "."],
+      "colorchooser": [4, "^(?!.*draw).*$"],
+      "mirror": [2, "draw|skip"]
+    },
+    "THEME_CARDS": ["mirror"],
+    "COLORS": ["b", "g", "r", "y"],
+    "COLOR_ICONS": {
+      "b": "🟦",
+      "g": "🟩",
+      "r": "🟥",
+      "y": "🟨",
+      "x": "🌈"
+    },
+    "COLOR_NAMES": {
+      "b": "Blue",
+      "g": "Green",
+      "r": "Red",
+      "y": "Yellow",
+      "x": "Wild"
+    },
+    "VALUES": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "draw", "skip", "reverse"],
+    "VALUES_ICONS": {
+      "0": "0",
+      "1": "1",
+      "2": "2",
+      "3": "3",
+      "4": "4",
+      "5": "5",
+      "6": "6",
+      "7": "7",
+      "8": "8",
+      "9": "9",
+      "draw": "+2",
+      "skip": "🚫 Skip",
+      "reverse": "🔁 Reverse",
+      "colorchooser": "🌈 Wild",
+      "draw_four": "+4 Wild",
+      "mirror": "🪞 Mirror"
+    }
+  }
+}

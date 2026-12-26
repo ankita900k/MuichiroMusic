@@ -1,0 +1,71 @@
+{
+  "LABEL": "No Mercy",
+  "DESCRIPTION": "Chaos mode with +4/+6/+10, Reverse+4, Buy Color, Discard All, Skip All & 25-card elimination.",
+  "STICKERS": {},
+  "STICKERS_GREY": {},
+  "CARDS": {
+    "SPECIALS": ["draw_four", "draw_six", "draw_ten", "buycolor"],
+    "SPECIALS_INFO": {
+      "draw_four": [4, "."],
+      "draw_six": [4, "."],
+      "draw_ten": [4, "."],
+      "buycolor": [4, "^(?!.*draw).*$"]
+    },
+    "THEME_CARDS": [],
+    "COLORS": ["b", "g", "r", "y"],
+    "COLOR_ICONS": {
+      "b": "🟦",
+      "g": "🟩",
+      "r": "🟥",
+      "y": "🟨",
+      "x": "🔥"
+    },
+    "COLOR_NAMES": {
+      "b": "Blue",
+      "g": "Green",
+      "r": "Red",
+      "y": "Yellow",
+      "x": "Wild"
+    },
+    "VALUES": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "draw",
+      "draw_gfour",
+      "skip",
+      "skipall",
+      "reverse",
+      "discart_all"
+    ],
+    "VALUES_ICONS": {
+      "0": "0",
+      "1": "1",
+      "2": "2",
+      "3": "3",
+      "4": "4",
+      "5": "5",
+      "6": "6",
+      "7": "7",
+      "8": "8",
+      "9": "9",
+      "draw": "+2",
+      "draw_four": "🔁+4",
+      "draw_gfour": "+4",
+      "draw_six": "+6",
+      "draw_ten": "+10",
+      "skip": "🚫 Skip",
+      "skipall": "🚫 Skip All",
+      "reverse": "🔁 Reverse",
+      "buycolor": "+🌈 Buy Color",
+      "discart_all": "🗑️ Discard All"
+    }
+  }
+}

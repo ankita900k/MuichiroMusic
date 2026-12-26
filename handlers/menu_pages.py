@@ -670,8 +670,19 @@ vertically, or diagonally to win.
              🃏 <b>𝐔𝐧𝐨</b> 🃏
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-• <code>/uno</code> — Start a multiplayer Uno match
-• <code>/enduno</code> — End the current game
+<i>Inline UNO — play right inside the group! No DM needed.</i>
+
+• <code>/uno</code> — Create a new UNO lobby
+• <code>/unojoin</code> • <code>/unoleave</code> — Join or leave a match
+• <code>/unostart</code> — Start the match (2+ players)
+• <code>/unoopen</code> • <code>/unoclose</code> — Open or lock the lobby
+• <code>/enduno</code> — End the active game
+• <code>/unosettings</code> — Themes &amp; house rules (Admin)
+• <code>/unostats</code> — View your wins &amp; cards played
+• <code>/unorules</code> — Themes &amp; game modes guide
+
+🎨 <b>Themes:</b> Classic • Colorblind • Minimalist • No Mercy
+⚙️ <b>Modes:</b> 7-0 • Bluff • Stack • Say UNO • Draw-Until-Match
 """,
         'buttons': [
             [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
@@ -749,7 +760,7 @@ MAIN_MENU_BUTTONS: list[list[dict]] = [
     ],
     [
         {'text': '➕ 𝐀𝐝𝐝 𝐌𝐞 ➕', 'url': 'https://t.me/MuichiroX02_bot?startgroup=true', 'style': 'success'},
-        {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'tg://openmessage?user_id=6608396796', 'style': 'danger'},
+        {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'https://t.me/openmessage?user_id=6608396796', 'style': 'danger'},
     ],
     [
         {'text': '📢 𝐔𝐩𝐝𝐚𝐭𝐞𝐬', 'url': 'https://t.me/MuichiroUpdates', 'style': 'primary'},
