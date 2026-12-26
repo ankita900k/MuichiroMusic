@@ -324,6 +324,9 @@ async def chat(
     if not update.message:
         return
 
+    if update.message.via_bot and update.message.via_bot.id == context.bot.id:
+        return
+
     if not update.message.text:
         return
 

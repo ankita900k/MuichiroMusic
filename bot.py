@@ -14,7 +14,9 @@ from telegram.ext import (
     ApplicationHandlerStop,
     CallbackQueryHandler,
     ChatMemberHandler,
+    ChosenInlineResultHandler,
     CommandHandler,
+    InlineQueryHandler,
     MessageHandler,
     filters,
 )
@@ -62,7 +64,7 @@ from games.rock_paper_scissors import (
 from games.rpsbot import endrpsbot_command, rpsbot_callback, rpsbot_command
 from games.tic_tac_toe import ttt_callback, ttt_command
 from games.tttbot import endtttbot_command, tttbot_callback, tttbot_command
-from games.uno import get_uno_handlers, uno_say_listener
+from games.uno import get_uno_handlers, uno_say_listener, uno_via_bot_fallback
 from handlers.admin import groups_command, sendall, users_command
 from handlers.ai_chat import (
     chat,
@@ -320,7 +322,17 @@ def register_handlers(application: Application) -> None:
 
     # Inline UNO (UnuRobot-based: /uno, /unojoin, /unoleave, /unostart, /unosettings, etc.)
     for uno_handler in get_uno_handlers():
-        application.add_handler(uno_handler)
+        if isinstance(uno_handler, (InlineQueryHandler, ChosenInlineResultHandler)):
+            application.add_handler(uno_handler, group=-1)
+        else:
+            application.add_handler(uno_handler)
+    application.add_handler(
+        MessageHandler(
+            filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,
+            uno_via_bot_fallback,
+        ),
+        group=-4,
+    )
     application.add_handler(
         MessageHandler(
             filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import html
+import re
+import time
 from html import escape
 
 from telegram import (
@@ -15,18 +18,18 @@ from telegram import (
     Update,
 )
 from telegram.constants import ChatMemberStatus, ChatType, ParseMode
+from telegram.error import BadRequest
 from telegram.ext import (
     CallbackQueryHandler,
     ChosenInlineResultHandler,
     CommandHandler,
     ContextTypes,
     InlineQueryHandler,
-    MessageHandler,
-    filters,
 )
 
+import core.monitoring as monitoring
 from core.config import OWNER_ID
-from core.error_handler import safe_handler
+from core.error_handler import safe_handler, sanitize_error
 from games.uno.cards import (
     BLACK,
     COLORS,
@@ -1028,219 +1031,308 @@ def _make_card_result(
     )
 
 
-@safe_handler("UNO inline query")
+def _normalize_inline_text(text: str) -> str:
+    """Strip HTML tags and normalize whitespace for matching via_bot fallback."""
+    plain = re.sub(r"<[^>]+>", "", text or "")
+    plain = html.unescape(plain)
+    return " ".join(plain.split())
+
+
+def _record_pending_inline(game: UnoGame, user_id: int, results: list) -> None:
+    """Map normalized outgoing article text -> result_id for via_bot fallback."""
+    mapping: dict[str, str] = {}
+    for item in results:
+        rid = getattr(item, "id", "") or ""
+        if not rid or rid == "none" or rid.startswith("info-"):
+            continue
+        content = getattr(item, "input_message_content", None)
+        msg_text = getattr(content, "message_text", None) if content else None
+        if msg_text:
+            norm = _normalize_inline_text(msg_text)
+            if norm and norm not in mapping:
+                mapping[norm] = rid
+    game.pending_inline[user_id] = mapping
+
+
+async def _answer_inline_safely(iq, results: list, *, fallback_title: str = "UNO") -> None:
+    """Answer an inline query, falling back to plain-text articles on BadRequest."""
+    try:
+        await iq.answer(results[:50], cache_time=0, is_personal=True)
+        return
+    except BadRequest as exc:
+        monitoring.activity_event(
+            f"UNO inline BadRequest ({sanitize_error(exc)}); retrying plain fallback",
+            "WARNING",
+        )
+    except Exception as exc:
+        monitoring.activity_event(
+            f"UNO inline answer error: {sanitize_error(exc)}",
+            "ERROR",
+        )
+        return
+
+    safe_results = [
+        InlineQueryResultArticle(
+            id="none",
+            title=fallback_title,
+            description="Tap to refresh or check game status in the group",
+            input_message_content=InputTextMessageContent("🃏 UNO inline refresh"),
+        )
+    ]
+    try:
+        await iq.answer(safe_results, cache_time=0, is_personal=True)
+    except Exception:
+        pass
+
+
 async def uno_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     iq = update.inline_query
     if not iq or not iq.from_user:
         return
 
     user_id = iq.from_user.id
-    game = player_games.get(user_id)
-    if not game or not game.is_started or user_id not in game.players:
-        await iq.answer(
-            [
+    try:
+        game = player_games.get(user_id)
+        if not game or user_id not in game.players:
+            await _answer_inline_safely(
+                iq,
+                [
+                    InlineQueryResultArticle(
+                        id="none",
+                        title="No active UNO game",
+                        description="Start or join a game in a group with /uno",
+                        input_message_content=InputTextMessageContent(
+                            "No active UNO game. Use <code>/uno</code> in a group to play!",
+                            parse_mode=ParseMode.HTML,
+                        ),
+                    )
+                ],
+                fallback_title="No active UNO game",
+            )
+            return
+
+        if not game.is_started:
+            await _answer_inline_safely(
+                iq,
+                [
+                    InlineQueryResultArticle(
+                        id="none",
+                        title="⏳ UNO lobby hasn't started yet",
+                        description=f"Tap Start Game in {game.chat_title} first!",
+                        input_message_content=InputTextMessageContent(
+                            "⏳ UNO lobby is still waiting — tap <b>Start Game</b> in the group!",
+                            parse_mode=ParseMode.HTML,
+                        ),
+                    )
+                ],
+                fallback_title="UNO lobby hasn't started yet",
+            )
+            return
+
+        theme = game.theme
+        player = game.players[user_id]
+        info_text = _game_info_text(game)
+        is_my_turn = bool(game.next_player and game.next_player.id == user_id)
+
+        # Color picker mode (after Wild / +4 / +6 / +10 / Buy Color)
+        if game.chosen == "color" and is_my_turn:
+            results = [
                 InlineQueryResultArticle(
-                    id="none",
-                    title="No active UNO game",
-                    description="Start a game in a group with /uno",
+                    id=f"col-{color}",
+                    title=format_color(color, theme),
+                    description="Choose the active color",
                     input_message_content=InputTextMessageContent(
-                        "No active UNO game. Use <code>/uno</code> in a group to play!",
+                        f"🎨 I chose <b>{format_color(color, theme)}</b>!",
                         parse_mode=ParseMode.HTML,
                     ),
                 )
-            ],
-            cache_time=0,
-            is_personal=True,
-        )
-        return
+                for color in COLORS
+            ]
+            if player.cards:
+                hand_preview = ", ".join(format_card(c, theme) for c in player.cards[:20])
+                results.append(
+                    InlineQueryResultArticle(
+                        id="info-hand",
+                        title=f"Your Hand ({len(player.cards)} cards)",
+                        description=hand_preview[:100],
+                        input_message_content=InputTextMessageContent(info_text, parse_mode=ParseMode.HTML),
+                    )
+                )
+            _record_pending_inline(game, user_id, results)
+            await _answer_inline_safely(iq, results, fallback_title="Choose a color")
+            return
 
-    theme = game.theme
-    player = game.players[user_id]
-    info_text = _game_info_text(game)
-    is_my_turn = bool(game.next_player and game.next_player.id == user_id)
-
-    # Color picker mode (after Wild / +4 / +6 / +10 / Buy Color)
-    if game.chosen == "color" and is_my_turn:
-        results = [
-            InlineQueryResultArticle(
-                id=f"col-{color}",
-                title=format_color(color, theme),
-                description="Choose the active color",
-                input_message_content=InputTextMessageContent(
-                    f"🎨 I chose <b>{format_color(color, theme)}</b>!",
-                    parse_mode=ParseMode.HTML,
-                ),
-            )
-            for color in COLORS
-        ]
-        if player.cards:
-            hand_preview = ", ".join(format_card(c, theme) for c in player.cards[:20])
-            results.append(
+        # Player picker mode (7 swap or No Mercy Buy Color)
+        if game.chosen == "player" and is_my_turn:
+            opponents = [p for p in game.players.values() if p.id != user_id]
+            if not opponents:
+                opponents = [player]
+            results = [
                 InlineQueryResultArticle(
-                    id="info-hand",
-                    title=f"Your Hand ({len(player.cards)} cards)",
-                    description=hand_preview[:100],
-                    input_message_content=InputTextMessageContent(info_text, parse_mode=ParseMode.HTML),
-                )
-            )
-        await iq.answer(results, cache_time=0, is_personal=True)
-        return
-
-    # Player picker mode (7 swap or No Mercy Buy Color)
-    if game.chosen == "player" and is_my_turn:
-        opponents = [p for p in game.players.values() if p.id != user_id]
-        if not opponents:
-            opponents = [player]
-        results = [
-            InlineQueryResultArticle(
-                id=f"plr-{p.id}",
-                title=f"👤 {p.name}",
-                description=f"{len(p.cards)} card(s) in hand",
-                input_message_content=InputTextMessageContent(
-                    f"🎯 I picked {p.mention}!",
-                    parse_mode=ParseMode.HTML,
-                ),
-            )
-            for p in opponents
-        ]
-        await iq.answer(results, cache_time=0, is_personal=True)
-        return
-
-    # Not player's turn: show hand as locked + game status
-    if not is_my_turn:
-        results = [
-            InlineQueryResultArticle(
-                id="info-status",
-                title=f"⏳ Waiting for {game.next_player.name if game.next_player else 'next player'}",
-                description=f"Top: {format_card(game.last_card, theme)} • You have {len(player.cards)} card(s)",
-                input_message_content=InputTextMessageContent(info_text, parse_mode=ParseMode.HTML),
-            )
-        ]
-        for idx, card in enumerate(player.cards[:48]):
-            results.append(
-                _make_card_result(f"info-{idx}", card, theme, playable=False, info_text=info_text)
-            )
-        await iq.answer(results, cache_time=0, is_personal=True)
-        return
-
-    # Player's turn!
-    results = []
-    if game.drawed:
-        opt_sticker = get_sticker_id(theme, "option_pass")
-        if opt_sticker:
-            results.append(
-                InlineQueryResultCachedSticker(
-                    id="opt-pass",
-                    sticker_file_id=opt_sticker,
-                    input_message_content=InputTextMessageContent("⏭ Pass"),
-                )
-            )
-        else:
-            results.append(
-                InlineQueryResultArticle(
-                    id="opt-pass",
-                    title="⏭ Pass Turn",
-                    description="End your turn without playing",
-                    input_message_content=InputTextMessageContent("⏭ I pass my turn."),
-                )
-            )
-    else:
-        draw_count = game.draw if game.draw > 0 else 1
-        draw_desc = (
-            f"Draw {draw_count} penalty card(s)"
-            if game.draw > 0
-            else ("Draw 1 card" if game.settings.draw_one else "Draw until you get a playable card")
-        )
-        opt_sticker = get_sticker_id(theme, "option_draw")
-        if opt_sticker:
-            results.append(
-                InlineQueryResultCachedSticker(
-                    id="opt-draw",
-                    sticker_file_id=opt_sticker,
-                    input_message_content=InputTextMessageContent(f"🃏 Draw {draw_count}"),
-                )
-            )
-        else:
-            results.append(
-                InlineQueryResultArticle(
-                    id="opt-draw",
-                    title=f"🃏 Draw {draw_count}" if (game.settings.draw_one or game.draw > 0) else "🃏 Draw",
-                    description=draw_desc,
+                    id=f"plr-{p.id}",
+                    title=f"👤 {p.name}",
+                    description=f"{len(p.cards)} card(s) in hand",
                     input_message_content=InputTextMessageContent(
-                        f"🃏 Drawing {draw_count} card(s)..."
-                        if (game.settings.draw_one or game.draw > 0)
-                        else "🃏 Drawing until playable..."
+                        f"🎯 I picked {p.mention}!",
+                        parse_mode=ParseMode.HTML,
                     ),
                 )
-            )
+                for p in opponents
+            ]
+            _record_pending_inline(game, user_id, results)
+            await _answer_inline_safely(iq, results, fallback_title="Pick a player")
+            return
 
-    if game.bluff and game.settings.bluff and game.last_card_2:
-        bluff_sticker = get_sticker_id(theme, "option_bluff")
-        if bluff_sticker:
-            results.append(
-                InlineQueryResultCachedSticker(
-                    id="opt-bluff",
-                    sticker_file_id=bluff_sticker,
-                    input_message_content=InputTextMessageContent("🕵 I think you're bluffing!"),
-                )
-            )
-        else:
-            results.append(
+        # Not player's turn: show hand as locked + game status
+        if not is_my_turn:
+            results = [
                 InlineQueryResultArticle(
-                    id="opt-bluff",
-                    title="🕵 Challenge Bluff!",
-                    description=f"Suspect a bluff? If wrong, draw +{game.draw + 2}!",
-                    input_message_content=InputTextMessageContent("🕵 <b>I think you're bluffing!</b>", parse_mode=ParseMode.HTML),
+                    id="info-status",
+                    title=f"⏳ Waiting for {game.next_player.name if game.next_player else 'next player'}",
+                    description=f"Top: {format_card(game.last_card, theme)} • You have {len(player.cards)} card(s)",
+                    input_message_content=InputTextMessageContent(info_text, parse_mode=ParseMode.HTML),
+                )
+            ]
+            for idx, card in enumerate(player.cards[:48]):
+                results.append(
+                    _make_card_result(f"info-{idx}", card, theme, playable=False, info_text=info_text)
+                )
+            await _answer_inline_safely(iq, results, fallback_title="Waiting for turn")
+            return
+
+        # Player's turn!
+        results = []
+        if game.drawed:
+            opt_sticker = get_sticker_id(theme, "option_pass")
+            if opt_sticker:
+                results.append(
+                    InlineQueryResultCachedSticker(
+                        id="opt-pass",
+                        sticker_file_id=opt_sticker,
+                        input_message_content=InputTextMessageContent("⏭ Pass"),
+                    )
+                )
+            else:
+                results.append(
+                    InlineQueryResultArticle(
+                        id="opt-pass",
+                        title="⏭ Pass Turn",
+                        description="End your turn without playing",
+                        input_message_content=InputTextMessageContent("⏭ I pass my turn."),
+                    )
+                )
+        else:
+            draw_count = game.draw if game.draw > 0 else 1
+            draw_desc = (
+                f"Draw {draw_count} penalty card(s)"
+                if game.draw > 0
+                else ("Draw 1 card" if game.settings.draw_one else "Draw until you get a playable card")
+            )
+            opt_sticker = get_sticker_id(theme, "option_draw")
+            if opt_sticker:
+                results.append(
+                    InlineQueryResultCachedSticker(
+                        id="opt-draw",
+                        sticker_file_id=opt_sticker,
+                        input_message_content=InputTextMessageContent(f"🃏 Draw {draw_count}"),
+                    )
+                )
+            else:
+                results.append(
+                    InlineQueryResultArticle(
+                        id="opt-draw",
+                        title=f"🃏 Draw {draw_count}" if (game.settings.draw_one or game.draw > 0) else "🃏 Draw",
+                        description=draw_desc,
+                        input_message_content=InputTextMessageContent(
+                            f"🃏 Drawing {draw_count} card(s)..."
+                            if (game.settings.draw_one or game.draw > 0)
+                            else "🃏 Drawing until playable..."
+                        ),
+                    )
+                )
+
+        if game.bluff and game.settings.bluff and game.last_card_2:
+            bluff_sticker = get_sticker_id(theme, "option_bluff")
+            if bluff_sticker:
+                results.append(
+                    InlineQueryResultCachedSticker(
+                        id="opt-bluff",
+                        sticker_file_id=bluff_sticker,
+                        input_message_content=InputTextMessageContent("🕵 I think you're bluffing!"),
+                    )
+                )
+            else:
+                results.append(
+                    InlineQueryResultArticle(
+                        id="opt-bluff",
+                        title="🕵 Challenge Bluff!",
+                        description=f"Suspect a bluff? If wrong, draw +{game.draw + 2}!",
+                        input_message_content=InputTextMessageContent(
+                            "🕵 <b>I think you're bluffing!</b>",
+                            parse_mode=ParseMode.HTML,
+                        ),
+                    )
+                )
+
+        query_filter = (iq.query or "").strip().lower()
+        playable_items = []
+        locked_items = []
+        for idx, card in enumerate(player.cards):
+            can_play = bool(
+                game.last_card
+                and is_card_playable(
+                    card,
+                    game.last_card,
+                    draw_pending=game.draw,
+                    theme=theme,
+                    allow_stack=game.settings.stack_draw,
                 )
             )
+            rid = f"c-{idx}-{card[0]}-{card[1]}" if can_play else f"info-{idx}"
+            if len(rid) > 64:
+                rid = rid[:64]
+            item = _make_card_result(rid, card, theme, playable=can_play, info_text=info_text)
+            if can_play:
+                playable_items.append((card, item))
+            else:
+                locked_items.append((card, item))
 
-    playable_items = []
-    locked_items = []
-    for idx, card in enumerate(player.cards):
-        can_play = bool(
-            game.last_card
-            and is_card_playable(
-                card,
-                game.last_card,
-                draw_pending=game.draw,
-                theme=theme,
-                allow_stack=game.settings.stack_draw,
-            )
-        )
-        rid = f"c-{idx}-{card[0]}-{card[1]}" if can_play else f"info-{idx}"
-        if len(rid) > 64:
-            rid = rid[:64]
-        item = _make_card_result(rid, card, theme, playable=can_play, info_text=info_text)
-        if can_play:
-            playable_items.append(item)
+        if query_filter:
+            def _matches(c: tuple[str, str]) -> bool:
+                label = format_card(c, theme).lower()
+                return query_filter in label or query_filter in c[0] or query_filter in c[1]
+
+            matched_play = [it for c, it in playable_items if _matches(c)]
+            other_play = [it for c, it in playable_items if not _matches(c)]
+            matched_lock = [it for c, it in locked_items if _matches(c)]
+            other_lock = [it for c, it in locked_items if not _matches(c)]
+            results.extend(matched_play + matched_lock + other_play + other_lock)
         else:
-            locked_items.append(item)
+            results.extend([it for _, it in playable_items])
+            results.extend([it for _, it in locked_items])
 
-    results.extend(playable_items)
-    results.extend(locked_items)
-
-    # Telegram caps inline results at 50 items.
-    await iq.answer(results[:50], cache_time=0, is_personal=True)
+        _record_pending_inline(game, user_id, results[:50])
+        await _answer_inline_safely(iq, results[:50], fallback_title="Your UNO hand")
+    except Exception as exc:
+        monitoring.activity_event(
+            f"ERROR · UNO inline query · user={user_id} · {sanitize_error(exc)}",
+            "ERROR",
+        )
+        await _answer_inline_safely(iq, [], fallback_title="UNO error — try again")
 
 
 # ==========================================
-# CHOSEN INLINE RESULT HANDLER
+# CHOSEN INLINE RESULT HANDLER (+ VIA_BOT FALLBACK)
 # ==========================================
 
 
-@safe_handler("UNO chosen inline result")
-async def uno_chosen_inline_result(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    cir: ChosenInlineResult | None = update.chosen_inline_result
-    if not cir or not cir.from_user:
-        return
-
-    user_id = cir.from_user.id
-    result_id = cir.result_id or ""
-    if result_id == "none" or result_id.startswith("info-"):
-        return
-
-    game = player_games.get(user_id)
-    if not game or not game.is_started or not game.next_player or game.next_player.id != user_id:
+async def _process_inline_choice(
+    context: ContextTypes.DEFAULT_TYPE,
+    game: UnoGame,
+    user_id: int,
+    result_id: str,
+) -> None:
+    if not game.is_started or not game.next_player or game.next_player.id != user_id:
         return
 
     player = game.players.get(user_id)
@@ -1270,15 +1362,7 @@ async def uno_chosen_inline_result(update: Update, context: ContextTypes.DEFAULT
                 )
                 game.restart_timer()
                 return
-            if theme == "nomercy" and game.last_card[1] == "draw_four":
-                # Reverse+4 in No Mercy keeps direction reversed and advances properly.
-                if len(game.players) == 2:
-                    # In 2-player games, Reverse+4 bounces right back to next player cleanly.
-                    game.next()
-                else:
-                    game.next()
-            else:
-                game.next()
+            game.next()
             await _prompt_next_turn(context, game)
         return
 
@@ -1606,6 +1690,71 @@ async def uno_chosen_inline_result(update: Update, context: ContextTypes.DEFAULT
     if games.get(game.chat_id) is game and not await _verify_cards(context, game, player):
         game.next()
         await _prompt_next_turn(context, game)
+
+
+@safe_handler("UNO chosen inline result")
+async def uno_chosen_inline_result(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    cir: ChosenInlineResult | None = update.chosen_inline_result
+    if not cir or not cir.from_user:
+        return
+
+    user_id = cir.from_user.id
+    result_id = cir.result_id or ""
+    if not result_id or result_id == "none" or result_id.startswith("info-"):
+        return
+
+    game = player_games.get(user_id)
+    if not game or not game.is_started or user_id not in game.players:
+        return
+
+    async with game.get_move_lock():
+        recent = game.recent_inline.get(user_id)
+        now = time.monotonic()
+        if recent and recent[1] == result_id and (now - recent[0]) < 2.5:
+            return
+        game.recent_inline[user_id] = (now, result_id)
+        game.pending_inline.pop(user_id, None)
+        await _process_inline_choice(context, game, user_id, result_id)
+
+
+@safe_handler("UNO via_bot inline fallback")
+async def uno_via_bot_fallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Fallback when BotFather inline feedback (/setinlinefeedback) isn't 100%.
+
+    Telegram still delivers the user's chosen inline message (`via_bot == me`)
+    into the group chat, so we resolve it using the last inline results sent
+    to that user if ChosenInlineResult didn't already handle it.
+    """
+    msg = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not msg or not chat or not user or not msg.text or not msg.via_bot:
+        return
+    if msg.via_bot.id != context.bot.id:
+        return
+
+    game = games.get(chat.id)
+    if not game or not game.is_started or not game.next_player or game.next_player.id != user.id:
+        return
+
+    # Yield briefly so ChosenInlineResult runs first whenever feedback is enabled.
+    await asyncio.sleep(0.25)
+
+    async with game.get_move_lock():
+        pending = game.pending_inline.get(user.id)
+        if not pending:
+            return
+        norm = _normalize_inline_text(msg.text)
+        result_id = pending.get(norm)
+        if not result_id:
+            return
+        recent = game.recent_inline.get(user.id)
+        now = time.monotonic()
+        if recent and recent[1] == result_id and (now - recent[0]) < 2.5:
+            return
+        game.recent_inline[user.id] = (now, result_id)
+        game.pending_inline.pop(user.id, None)
+        await _process_inline_choice(context, game, user.id, result_id)
 
 
 # ==========================================

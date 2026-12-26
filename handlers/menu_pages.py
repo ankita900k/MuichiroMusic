@@ -760,7 +760,7 @@ MAIN_MENU_BUTTONS: list[list[dict]] = [
     ],
     [
         {'text': '➕ 𝐀𝐝𝐝 𝐌𝐞 ➕', 'url': 'https://t.me/MuichiroX02_bot?startgroup=true', 'style': 'success'},
-        {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'https://t.me/openmessage?user_id=6608396796', 'style': 'danger'},
+        {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'tg://openmessage?user_id=6608396796', 'style': 'danger'},
     ],
     [
         {'text': '📢 𝐔𝐩𝐝𝐚𝐭𝐞𝐬', 'url': 'https://t.me/MuichiroUpdates', 'style': 'primary'},

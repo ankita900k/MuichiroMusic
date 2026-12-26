@@ -194,7 +194,16 @@ def describe_update(update) -> str | None:
     chat_type = getattr(chat, "type", "unknown") if chat else "unknown"
     text = getattr(message, "text", None) or getattr(message, "caption", None) or ""
     command = text.strip().split(maxsplit=1)[0] if text.strip().startswith("/") else None
-    if getattr(update, "callback_query", None):
+    if getattr(update, "inline_query", None):
+        iq = update.inline_query
+        q = (getattr(iq, "query", None) or "").strip()
+        q_note = f' "{q[:40]}"' if q else ""
+        action = f"inline query{q_note}"
+    elif getattr(update, "chosen_inline_result", None):
+        cir = update.chosen_inline_result
+        rid = getattr(cir, "result_id", "") or ""
+        action = f"chosen inline result ({rid[:40]})"
+    elif getattr(update, "callback_query", None):
         action = "pressed an inline control"
     elif command:
         action = f"command {command[:80]}"

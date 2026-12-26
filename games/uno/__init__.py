@@ -16,6 +16,7 @@ from games.uno.handlers import (
     uno_settings_command,
     uno_start_command,
     uno_stats_command,
+    uno_via_bot_fallback,
 )
 
 __all__ = [
@@ -34,4 +35,5 @@ __all__ = [
     "uno_settings_command",
     "uno_start_command",
     "uno_stats_command",
+    "uno_via_bot_fallback",
 ]

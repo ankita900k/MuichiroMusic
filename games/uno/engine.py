@@ -84,6 +84,14 @@ class UnoGame:
         self.say_uno_event: asyncio.Event | None = None
         self.say_uno_task: asyncio.Task | None = None
         self.bot: Any = None  # Telegram Bot ref for turn timeouts
+        self.pending_inline: dict[int, dict[str, str]] = {}
+        self.recent_inline: dict[int, tuple[float, str]] = {}
+        self._move_lock: asyncio.Lock | None = None
+
+    def get_move_lock(self) -> asyncio.Lock:
+        if self._move_lock is None:
+            self._move_lock = asyncio.Lock()
+        return self._move_lock
 
     def add_player(self, user_id: int, full_name: str, *, deal_if_started: bool = True) -> UnoPlayer:
         player = UnoPlayer(id=int(user_id), name=full_name or "Player")
