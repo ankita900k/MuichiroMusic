@@ -52,7 +52,7 @@ async def start(
             ),
             InlineKeyboardButton(
                 "👤𝐎𝐰𝐧𝐞𝐫👤",
-                url="tg://openmessage?user_id=6608396796",
+                url="https://t.me/NyxLuciferX02",
                 style="danger"
             )
         ],

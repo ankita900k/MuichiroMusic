@@ -5,7 +5,7 @@ import os
 import tempfile
 from functools import lru_cache
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSET_DIR = ROOT / "assets" / "muichiro"
@@ -14,18 +14,31 @@ WELCOME_TEMPLATE = ASSET_DIR / "welcome_template.jpg"
 _MEASURE_DRAW = ImageDraw.Draw(Image.new("RGB", (1, 1)))
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=32)
 def _font(size: int, bold: bool = False):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold else
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
     ]
     for candidate in candidates:
         if os.path.exists(candidate):
             return ImageFont.truetype(candidate, size)
     return ImageFont.load_default()
+
+
+def _fit_with_font(text: str, max_width: int, start_size: int = 30, min_size: int = 22, bold: bool = True):
+    """Shrink font slightly before truncating so long names look crisp."""
+    clean = " ".join(str(text or "").split()) or "Unknown"
+    for size in range(start_size, min_size - 1, -1):
+        font = _font(size, bold=bold)
+        if _MEASURE_DRAW.textbbox((0, 0), clean, font=font)[2] <= max_width:
+            return clean, font
+    font = _font(min_size, bold=bold)
+    return _fit(clean, font, max_width), font
 
 
 def _fit(text: str, font, max_width: int) -> str:
@@ -110,26 +123,106 @@ def make_music_card(title: str, artist: str, duration: int | None, thumbnail_pat
 
 
 def make_welcome_card(name: str, username: str | None, user_id: int) -> str:
+    """Render user details directly into the Muichiro welcome template's pills."""
     with Image.open(WELCOME_TEMPLATE) as template_img:
         base = template_img.convert("RGBA")
-    draw = ImageDraw.Draw(base, "RGBA")
-    # Hide only the generated sample fields, preserving the original Muichiro artwork.
-    draw.rounded_rectangle((68, 330, 760, 535), radius=24, fill=(2, 22, 35, 225), outline=(0, 225, 245, 220), width=3)
-    label_font = _font(28, True)
-    value_font = _font(28)
-    fields = [
-        ("Name", name or "Telegram User"),
-        ("Username", f"@{username}" if username else "No username"),
-        ("User ID", str(user_id)),
-    ]
-    y = 360
-    for label, value in fields:
-        draw.text((102, y), f"{label}:", font=label_font, fill=(0, 235, 240, 255))
-        draw.text((300, y), _fit(value, value_font, 420), font=value_font, fill=(242, 250, 255, 255))
-        y += 58
-    rgb = base.convert("RGB")
-    base.close()
+
+    width, height = base.size
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    gd = ImageDraw.Draw(glow_layer)
+
+    display_name = " ".join(str(name or "").split()) or "Telegram User"
+    display_username = f"@{username.lstrip('@')}" if username else "Not set"
+    display_id = str(user_id)
+
+    # Exact slot coordinates matching welcome_template.jpg (1280x720) so the
+    # glowing cyan icons, white labels, sakura divider, and border stay intact.
+    # Tuple: (x_start, cover_end_x, max_end_x, center_y, value, start_font_size)
+    rows = (
+        (422, 628, 765, 342, display_name, 30),
+        (500, 776, 782, 401, display_username, 28),
+        (344, 550, 715, 459, display_id, 30),
+    )
+
+    pad_x = 16
+    half_h = 23
+
     try:
-        return _save_temp(rgb)
+        for x0, cover_x1, max_x1, cy, raw_val, start_size in rows:
+            text_x = x0 + pad_x
+            val, font = _fit_with_font(
+                raw_val,
+                max_width=max(60, max_x1 - text_x - pad_x),
+                start_size=start_size,
+                min_size=21,
+                bold=True,
+            )
+            bbox = _MEASURE_DRAW.textbbox((0, 0), val, font=font, anchor="lm")
+            tw = bbox[2] - bbox[0]
+
+            pill_x1 = min(max_x1, max(cover_x1, text_x + tw + pad_x))
+            pill_y0 = cy - half_h
+            pill_y1 = cy + half_h
+            pill_w = pill_x1 - x0
+            pill_h = pill_y1 - pill_y0
+
+            # Build a smooth frosted-glass backing sampled from just above/below
+            # the slot so placeholder glyphs vanish cleanly without a harsh box.
+            top_strip = base.crop((x0, max(0, pill_y0 - 8), pill_x1, pill_y0)).resize((pill_w, pill_h))
+            bot_strip = base.crop((x0, pill_y1, pill_x1, min(height, pill_y1 + 8))).resize((pill_w, pill_h))
+            blended_bg = Image.blend(top_strip, bot_strip, 0.5).filter(ImageFilter.GaussianBlur(radius=6))
+            top_strip.close()
+            bot_strip.close()
+
+            dark_tint = Image.new("RGBA", (pill_w, pill_h), (3, 18, 30, 178))
+            glass = Image.alpha_composite(blended_bg, dark_tint)
+            blended_bg.close()
+            dark_tint.close()
+
+            mask = Image.new("L", (pill_w, pill_h), 0)
+            ImageDraw.Draw(mask).rounded_rectangle(
+                (0, 0, pill_w - 1, pill_h - 1),
+                radius=12,
+                fill=255,
+            )
+            base.paste(glass, (x0, pill_y0), mask)
+            glass.close()
+            mask.close()
+
+            # Subtle frosted cyan outline matching the template palette.
+            od.rounded_rectangle(
+                (x0, pill_y0, pill_x1, pill_y1),
+                radius=12,
+                outline=(68, 232, 250, 118),
+                width=1,
+            )
+
+            # Soft cyan glow + crisp shadow + ice-white text aligned on label midline.
+            gd.text((text_x, cy), val, font=font, fill=(0, 235, 255, 190), anchor="lm")
+            od.text((text_x + 1, cy + 1), val, font=font, fill=(0, 18, 28, 195), anchor="lm")
+            od.text((text_x, cy), val, font=font, fill=(228, 252, 255, 255), anchor="lm")
+
+        glow_blurred = glow_layer.filter(ImageFilter.GaussianBlur(radius=4))
+        try:
+            comp = Image.alpha_composite(base, glow_blurred)
+            try:
+                final_rgba = Image.alpha_composite(comp, overlay)
+                try:
+                    rgb = final_rgba.convert("RGB")
+                finally:
+                    final_rgba.close()
+            finally:
+                comp.close()
+        finally:
+            glow_blurred.close()
+
+        try:
+            return _save_temp(rgb)
+        finally:
+            rgb.close()
     finally:
-        rgb.close()
+        overlay.close()
+        glow_layer.close()
+        base.close()

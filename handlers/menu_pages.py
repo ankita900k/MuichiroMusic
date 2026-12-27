@@ -277,10 +277,19 @@ confirmation before safely removing them in batches.
        👋 <b>𝐖𝐞𝐥𝐜𝐨𝐦𝐞 𝐒𝐲𝐬𝐭𝐞𝐦</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-• <code>/setwelcome</code> — Reply to set custom welcome
-• <code>/welcome [on/off]</code> — Toggle welcome messages
+• <code>/welcome</code> — View ON/OFF status &amp; live preview
+• <code>/welcome on|off</code> — Enable or disable welcomes
+• <code>/welcome reset</code> — Restore default card &amp; text
+• <code>/setwelcome</code> — Reply to text, photo, video or GIF
 
-✨ Default members receive a Muichiro mist welcome card!
+<blockquote>
+<b>Variables:</b>
+<code>{mention}</code> • <code>{first}</code> • <code>{last}</code>
+<code>{fullname}</code> • <code>{username}</code> • <code>{user_id}</code>
+<code>{group}</code> • <code>{count}</code>
+</blockquote>
+
+✨ Default welcomes send a personalized Muichiro card!
 🔐 <b>Admins Only</b>
 """,
         'buttons': [
@@ -760,7 +769,7 @@ MAIN_MENU_BUTTONS: list[list[dict]] = [
     ],
     [
         {'text': '➕ 𝐀𝐝𝐝 𝐌𝐞 ➕', 'url': 'https://t.me/MuichiroX02_bot?startgroup=true', 'style': 'success'},
-        {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'tg://openmessage?user_id=6608396796', 'style': 'danger'},
+        {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'https://t.me/NyxLuciferX02', 'style': 'danger'},
     ],
     [
         {'text': '📢 𝐔𝐩𝐝𝐚𝐭𝐞𝐬', 'url': 'https://t.me/MuichiroUpdates', 'style': 'primary'},

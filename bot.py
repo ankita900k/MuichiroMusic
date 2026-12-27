@@ -28,6 +28,7 @@ from core.owner_settings import get_setting
 from event_handlers.welcome import (
     debug_updates,
     setwelcome,
+    welcome_callback,
     welcome_new_members,
     welcome_toggle,
 )
@@ -189,6 +190,7 @@ def register_handlers(application: Application) -> None:
         application.add_handler(MessageHandler(filters.ALL, debug_updates), group=-1)
     application.add_handler(CommandHandler("setwelcome", setwelcome))
     application.add_handler(CommandHandler("welcome", welcome_toggle))
+    application.add_handler(CallbackQueryHandler(welcome_callback, pattern=r"^wlc:"))
     application.add_handler(
         MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome_new_members),
         group=-2,
