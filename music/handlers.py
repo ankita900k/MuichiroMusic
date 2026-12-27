@@ -13,12 +13,15 @@ from telegram.constants import ParseMode
 from telegram.error import RetryAfter, TimedOut
 from telegram.ext import CallbackQueryHandler, CommandHandler, ContextTypes
 
+from pytgcalls.types import ChatUpdate
+
 from . import runtime
 from .downloader import (
     HepMusicError,
     _get_http_session,
     cleanup_media,
     download_audio,
+    normalize_song_query,
     resolve,
     resolve_youtube_metadata,
 )
@@ -43,6 +46,40 @@ REWIND_SECONDS = 10
 FORWARD_SECONDS = 10
 TRACKER_INTERVAL = max(3, int(os.getenv("MUSIC_TRACKER_INTERVAL", "5")))
 OWNER_ID = 6608396796
+PLAYER_TITLE_MAX_CHARS = 28
+_OWNER_LINK = f'<a href="tg://openmessage?user_id={OWNER_ID}">NyxLuciferX02</a>'
+_MAX_AUTO_SKIP_ATTEMPTS = 3
+
+
+def _mention_user(user_id: int | None, name: str | None) -> str:
+    display = escape((name or "Unknown").strip() or "Unknown")
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+    if uid > 0:
+        return f'<a href="tg://openmessage?user_id={uid}">{display}</a>'
+    return display
+
+
+def _short_title(title: str | None, limit: int = PLAYER_TITLE_MAX_CHARS) -> str:
+    clean = " ".join((title or "Unknown Track").split())
+    if len(clean) <= limit:
+        return clean
+    clipped = clean[: max(1, limit - 1)].rstrip()
+    if " " in clipped and len(clipped.rsplit(" ", 1)[0]) >= 12:
+        clipped = clipped.rsplit(" ", 1)[0].rstrip(" -–—|,.:;")
+    return f"{clipped}…"
+
+
+def _track_http_url(track: Track) -> str | None:
+    src = (track.source_url or "").strip()
+    if src.startswith(("http://", "https://")):
+        return src
+    vid = (track.video_id or "").strip()
+    if vid and len(vid) == 11 and all(ch.isalnum() or ch in "_-" for ch in vid):
+        return f"https://www.youtube.com/watch?v={vid}"
+    return None
 
 
 def _format_time(seconds: float | int | None) -> str:
@@ -85,28 +122,32 @@ def _friendly_music_error(exc: BaseException, action: str) -> str:
     if isinstance(exc, HepMusicError):
         status = getattr(exc, "status_code", 0)
         if "hep_music_api_key is not configured" in detail:
-            return "⚙️ <b>Muichiro music API isn't configured.</b>\nPlease inform the owner @nyxluciferx02."
+            return f"⚙️ <b>Muichiro music API isn't configured.</b>\nPlease inform the owner {_OWNER_LINK}."
         if status == 401:
-            return "🔑 <b>Hep.gg rejected Muichiro's API key.</b>\nPlease inform the owner @nyxluciferx02."
+            return f"🔑 <b>Hep.gg rejected Muichiro's API key.</b>\nPlease inform the owner {_OWNER_LINK}."
         if status == 404:
             return "🔎 <b>Hep.gg couldn't find this track.</b>\nTry another song or a supported public media link."
         if status == 422:
             return "🚫 <b>Hep.gg couldn't fetch this media.</b>\nIt may be unavailable or restricted. Please try another track."
         if status == 400:
             return "🔗 <b>Hep.gg couldn't use this link.</b>\nTry a supported public video/audio link or search by song name."
-        return "⚠️ <b>Playback failed on Hep.gg.</b>\nPlease try again later or inform the owner @nyxluciferx02."
+        return f"⚠️ <b>Playback failed on Hep.gg.</b>\nPlease try again later or inform the owner {_OWNER_LINK}."
     if "sign in to confirm you're not a bot" in detail or "confirm you're not a bot" in detail:
         return "⚠️ <b>The music source rejected this request.</b>\nTry a supported public link or another track."
     if "unsupported url" in detail:
         return "❌ <b>Unsupported music link.</b>\nTry a supported public link or search by song name."
     if "timed out" in detail or "timeout" in detail:
-        return f"⏳ <b>{action} timed out.</b>\nPlease try again later or inform the owner @nyxluciferx02."
+        return f"⏳ <b>{action} timed out.</b>\nPlease try again later or inform the owner {_OWNER_LINK}."
+    if "no active voice chat" in detail or "no active group call" in detail:
+        return "🎙 <b>No active voice chat found.</b>\nPlease start a voice chat in this group and try again."
+    if "no playable stream" in detail or "empty or corrupted" in detail:
+        return "⚠️ <b>The downloaded track looks corrupted or unplayable.</b>\nPlease try another song."
     if "forbidden" in detail or "voice chat" in detail or "group call" in detail or "join the voice chat" in detail:
         return (
             "⚠️ <b>Muichiro assistant couldn't access the voice chat.</b>\n"
             "Please make sure the assistant is in the group and allowed to join the voice chat."
         )
-    return f"⚠️ <b>{action} failed.</b>\nPlease try again later or inform the owner @nyxluciferx02."
+    return f"⚠️ <b>{action} failed.</b>\nPlease try again later or inform the owner {_OWNER_LINK}."
 
 
 async def _report_failure(message, status_message, text: str):
@@ -138,13 +179,19 @@ def _now_text(state) -> str:
     track = state.current
     if not track:
         return "🎵 <b>Nothing is playing.</b>"
+    short = _short_title(track.title, PLAYER_TITLE_MAX_CHARS)
+    url = _track_http_url(track)
+    if url:
+        title_html = f'<a href="{escape(url, quote=True)}">{escape(short)}</a>'
+    else:
+        title_html = f"<b>{escape(short)}</b>"
+    duration_text = f"{_format_time(track.duration)} min" if track.duration else "--:--"
+    requester_html = _mention_user(track.requested_by, track.requested_name)
     return (
-        "🎧 <b>𝗡𝗢𝗪 𝗣𝗟𝗔𝗬𝗜𝗡𝗚</b>\n\n"
-        f"{'📺' if track.media_type == 'video' else '🎵'} <b>{escape(track.title)}</b>\n"
-        f"🎤 {escape(track.artist or 'Unknown Artist')}\n"
-        + (f"💿 {escape(track.album)}\n" if track.album else "")
-        + f"👤 {escape(track.requested_name)}\n"
-        f"📋 Queue: <b>{len(state.queue)}</b>"
+        "🎵 Started streaming\n"
+        f"🎶Title: {title_html}\n"
+        f"🕛Duration: {duration_text}\n"
+        f"🙍🏻Requested by: {requester_html}"
     )
 
 
@@ -320,6 +367,38 @@ async def _send_now_playing(bot, chat_id, state, replace_message=None, reuse_car
             state.control_message_id = msg.message_id
             _start_tracker(bot, chat_id, state)
             return msg
+    except Exception as exc:
+        # Never report a playback failure just because the photo card couldn't render/send.
+        log.warning("Player card send failed for %s (%s); falling back to text player", chat_id, exc)
+        try:
+            if replace_message:
+                try:
+                    msg = await replace_message.edit_text(
+                        text,
+                        parse_mode=ParseMode.HTML,
+                        reply_markup=keyboard,
+                        disable_web_page_preview=True,
+                    )
+                    state.control_is_photo = False
+                    state.control_message_id = msg.message_id
+                    _start_tracker(bot, chat_id, state)
+                    return msg
+                except Exception:
+                    pass
+            msg = await bot.send_message(
+                chat_id=chat_id,
+                text=text,
+                parse_mode=ParseMode.HTML,
+                reply_markup=keyboard,
+                disable_web_page_preview=True,
+            )
+            state.control_is_photo = False
+            state.control_message_id = msg.message_id
+            _start_tracker(bot, chat_id, state)
+            return msg
+        except Exception:
+            log.debug("Fallback text player message also failed for %s", chat_id, exc_info=True)
+            return None
     finally:
         for path in (thumb_path, card_path):
             if path:
@@ -421,7 +500,7 @@ async def _make_track(update: Update, query: str) -> Track:
 
 
 async def _make_video_track(update: Update, query: str) -> Track:
-    info = await resolve_youtube_metadata(query)
+    info = await resolve_youtube_metadata(query, prefer_official=True)
     user = update.effective_user
     return Track(
         query=query, title=info.get("title") or query,
@@ -538,9 +617,8 @@ async def _ensure_assistant_in_group(bot, chat_id: int):
 async def _start_track(chat_id: int, track: Track, replacing=False, bot=None):
     state = player_manager.get(chat_id)
     previous = state.current
-    state.transition = replacing
-    if replacing:
-        state.ignore_stream_end_until = asyncio.get_running_loop().time() + 5.0
+    state.transition = True
+    state.ignore_stream_end_until = asyncio.get_running_loop().time() + 6.0
     state.current = track
     state.paused = False
     state.position_offset = 0.0
@@ -566,8 +644,12 @@ async def _start_track(chat_id: int, track: Track, replacing=False, bot=None):
             await runtime.voice.play_video(chat_id, track.media_path)
         else:
             await runtime.voice.play(chat_id, track.media_path)
-        state.started_at = asyncio.get_running_loop().time()
-        music_autoplay.record_played(chat_id, track.video_id, track.title, track.artist)
+        now = asyncio.get_running_loop().time()
+        state.started_at = now
+        # Refresh cooldown AFTER play() returns so slow downloads cannot eat it.
+        state.ignore_stream_end_until = now + 4.0
+        music_autoplay.record_played(chat_id, track.video_id, track.title, track.artist, isrc=track.isrc)
+        music_autoplay.schedule_musicapi_event(track.requested_by or chat_id, track.isrc, "play")
         monitoring.music_event(f"PLAY STARTED · chat_id={chat_id} · title={track.title!r} · artist={track.artist or 'Unknown Artist'!r} · requested_by={track.requested_name!r}")
     except Exception:
         cleanup_media(track.media_path)
@@ -653,81 +735,161 @@ async def _send_audio(update, track: Track):
         track.media_path = None
 
 
-async def _advance(chat_id: int, bot):
+async def _resolve_autoplay_track(chat_id: int, old: Track | None) -> Track | None:
+    if not old or not music_autoplay.is_autoplay_on(chat_id):
+        return None
+    try:
+        candidate = await music_autoplay.find_next_similar(
+            chat_id,
+            last_title=old.title,
+            last_artist=old.artist or "",
+            last_video_id=old.video_id,
+            last_isrc=old.isrc,
+            user_id=old.requested_by or chat_id,
+        )
+        if not candidate:
+            return None
+
+        cand_isrc = candidate.get("isrc") if candidate.get("source") == "musicapi" else None
+        cand_title = (candidate.get("title") or "").strip()
+        cand_artist = (candidate.get("artist") or "").strip()
+        active_provider = get_music_provider()
+
+        # If MusicAPI returned an ISRC and Hep.gg is active, construct a direct
+        # library Track so we avoid a flaky text search.
+        if cand_isrc and active_provider != "annie":
+            next_track = Track(
+                query=cand_title or cand_isrc,
+                title=cand_title or cand_isrc,
+                requested_by=0,
+                requested_name="✨ AutoPlay",
+                source_url=f"hep-library://{cand_isrc}",
+                artist=cand_artist or "Unknown Artist",
+                video_id=cand_isrc,
+                provider="hep_library",
+                isrc=cand_isrc,
+                media_type="audio",
+            )
+            monitoring.music_event(
+                f"AUTOPLAY SELECTED (MusicAPI/ISRC) · chat_id={chat_id} · title={next_track.title!r} · isrc={cand_isrc}"
+            )
+            return next_track
+
+        search_target = candidate.get("url") or (
+            normalize_song_query(f"{cand_title} {cand_artist}".strip(), "official")
+            if cand_title
+            else (cand_isrc or "")
+        )
+        if not search_target:
+            return None
+
+        info = await resolve(search_target)
+        next_track = Track(
+            query=cand_title or search_target,
+            title=info.get("title") or cand_title or "AutoPlay Track",
+            requested_by=0,
+            requested_name="✨ AutoPlay",
+            source_url=info.get("webpage_url") or search_target,
+            artist=info.get("artist") or cand_artist or "Unknown Artist",
+            thumbnail=info.get("thumbnail"),
+            duration=info.get("duration"),
+            source_stream_url=info.get("stream_url"),
+            video_id=info.get("id") or candidate.get("id"),
+            media_path=info.get("media_path"),
+            provider=info.get("provider") or "hep_library",
+            isrc=info.get("isrc") or cand_isrc,
+            album=info.get("album"),
+            media_type="audio",
+        )
+        monitoring.music_event(
+            f"AUTOPLAY SELECTED · chat_id={chat_id} · source={candidate.get('source', 'youtube')} · title={next_track.title!r}"
+        )
+        return next_track
+    except Exception as exc:
+        log.warning("AutoPlay failed for chat %s: %s", chat_id, exc)
+        return None
+
+
+async def _cleanup_idle_vc(chat_id: int, state, old_path: str | None = None) -> None:
+    if runtime.voice:
+        await runtime.voice.leave(chat_id)
+    await _stop_tracker(state)
+    state.current = None
+    state.paused = False
+    state.playback_path = None
+    state.card_file_id = None
+    cleanup_media(old_path)
+    player_manager.remove_if_idle(chat_id)
+    music_autoplay.clear_chat_history(chat_id)
+    if runtime.voice:
+        runtime.voice.release_chat(chat_id)
+    _join_lock = _assistant_join_locks.get(int(chat_id))
+    if _join_lock is not None and not _join_lock.locked():
+        _assistant_join_locks.pop(int(chat_id), None)
+
+
+async def _advance(chat_id: int, bot, skipped: bool = False):
     state = player_manager.get(chat_id)
     # A manual skip or normal queue advance ends the current track's loop.
     state.loop_infinite = False
     state.loop_remaining = 0
     old = state.current
     old_path = state.playback_path or (old.media_path if old else None)
-    next_track = player_manager.pop_next(chat_id)
 
-    # Smart AutoPlay: when queue is empty and autoplay is enabled, find a
-    # similar non-repeated track and keep the voice chat alive.
-    if not next_track and old and music_autoplay.is_autoplay_on(chat_id):
+    if old:
+        ms_played = int(max(0.0, _position(state)) * 1000)
+        if skipped:
+            music_autoplay.record_skipped(chat_id, isrc=old.isrc, video_id=old.video_id, title=old.title)
+            music_autoplay.schedule_musicapi_event(old.requested_by or chat_id, old.isrc, "skip", ms_played=ms_played)
+        else:
+            music_autoplay.schedule_musicapi_event(old.requested_by or chat_id, old.isrc, "complete", ms_played=ms_played)
+
+    last_error: Exception | None = None
+    for attempt in range(_MAX_AUTO_SKIP_ATTEMPTS):
+        next_track = player_manager.pop_next(chat_id)
+        if not next_track:
+            next_track = await _resolve_autoplay_track(chat_id, old)
+        if not next_track:
+            break
         try:
-            candidate = await music_autoplay.find_next_similar(
-                chat_id,
-                last_title=old.title,
-                last_artist=old.artist or "",
-                last_video_id=old.video_id,
-            )
-            if candidate:
-                search_target = candidate.get("url") or candidate.get("title") or ""
-                info = await resolve(search_target)
-                next_track = Track(
-                    query=candidate.get("title") or search_target,
-                    title=info.get("title") or candidate.get("title") or "AutoPlay Track",
-                    requested_by=0,
-                    requested_name="✨ AutoPlay",
-                    source_url=info.get("webpage_url") or search_target,
-                    artist=info.get("artist") or "Unknown Artist",
-                    thumbnail=info.get("thumbnail"),
-                    duration=info.get("duration"),
-                    source_stream_url=info.get("stream_url"),
-                    video_id=info.get("id") or candidate.get("id"),
-                    media_path=info.get("media_path"),
-                    provider=info.get("provider") or "hep_library",
-                    isrc=info.get("isrc"),
-                    album=info.get("album"),
-                    media_type="audio",
-                )
-                monitoring.music_event(
-                    f"AUTOPLAY SELECTED · chat_id={chat_id} · title={next_track.title!r}"
-                )
+            await _start_track(chat_id, next_track, replacing=True, bot=bot)
+            cleanup_media(old_path)
+            await _send_now_playing(bot, chat_id, state)
+            _schedule_preload(chat_id)
+            return True
         except Exception as exc:
-            log.warning("AutoPlay failed for chat %s: %s", chat_id, exc)
-            next_track = None
+            last_error = exc
+            log.warning(
+                "Skipping unplayable track %r in chat %s (attempt %s/%s): %s",
+                next_track.title, chat_id, attempt + 1, _MAX_AUTO_SKIP_ATTEMPTS, exc,
+            )
+            cleanup_media(next_track.media_path)
+            next_track.media_path = None
+            music_autoplay.record_skipped(chat_id, isrc=next_track.isrc, video_id=next_track.video_id, title=next_track.title)
+            # Only keep looping if there are queued items left or AutoPlay can pick another.
+            if not state.queue and not music_autoplay.is_autoplay_on(chat_id):
+                break
 
-    if not next_track:
-        monitoring.music_event(f"QUEUE EMPTY · playback ended · chat_id={chat_id}")
-        await runtime.voice.leave(chat_id)
-        await _stop_tracker(state)
-        state.current = None
-        state.paused = False
-        state.playback_path = None
-        state.card_file_id = None
-        cleanup_media(old_path)
-        player_manager.remove_if_idle(chat_id)
-        music_autoplay.clear_chat_history(chat_id)
-        if runtime.voice:
-            runtime.voice.release_chat(chat_id)
-        _join_lock = _assistant_join_locks.get(int(chat_id))
-        if _join_lock is not None and not _join_lock.locked():
-            _assistant_join_locks.pop(int(chat_id), None)
-        return False
-
-    await _start_track(chat_id, next_track, replacing=True, bot=bot)
-    cleanup_media(old_path)
-    await _send_now_playing(bot, chat_id, state)
-    _schedule_preload(chat_id)
-    return True
+    if last_error is not None:
+        log.warning("Stopping playback in %s after failed advance: %s", chat_id, last_error)
+    monitoring.music_event(f"QUEUE EMPTY · playback ended · chat_id={chat_id}")
+    await _cleanup_idle_vc(chat_id, state, old_path=old_path)
+    if last_error is not None:
+        try:
+            await bot.send_message(
+                chat_id=chat_id,
+                text=_friendly_music_error(last_error, "Playback"),
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:
+            pass
+    return False
 
 
 async def _relative_seek(chat_id: int, delta: float):
     state = player_manager.get(chat_id)
     track = state.current
-    if not track or not track.media_path:
+    if not track or not track.media_path or not os.path.isfile(track.media_path):
         raise RuntimeError("Current track is unavailable")
     if track.media_type == "video":
         raise RuntimeError("Seeking is not available for video playback yet")
@@ -739,20 +901,29 @@ async def _relative_seek(chat_id: int, delta: float):
     if abs(target - current) < 0.5:
         return
 
-    # Build a fresh segment. FFmpeg remains installed for this lightweight
-    # relative seek only; normal playback/downloads do not transcode.
-    import tempfile
-    fd, candidate = tempfile.mkstemp(prefix="muichiro_seek_", suffix=".mp3")
+    # Match the input container extension so stream-copy works for mp3, m4a, ogg, and webm.
+    input_suffix = os.path.splitext(track.media_path)[1].lower()
+    if input_suffix not in {".mp3", ".m4a", ".ogg", ".opus", ".webm", ".wav", ".flac"}:
+        input_suffix = ".mp3"
+    fd, candidate = tempfile.mkstemp(prefix="muichiro_seek_", suffix=input_suffix)
     os.close(fd)
-    proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-y", "-v", "error", "-ss", f"{target:.2f}", "-i", track.media_path,
-        "-map", "0:a:0", "-vn", "-c:a", "copy", "-avoid_negative_ts", "make_zero", candidate,
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
-    )
-    _, err = await proc.communicate()
-    if proc.returncode != 0 or not os.path.exists(candidate) or os.path.getsize(candidate) < 1024:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", f"{target:.2f}", "-i", track.media_path,
+            "-map", "0:a:0", "-vn", "-c:a", "copy", "-avoid_negative_ts", "make_zero", candidate,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _, err = await asyncio.wait_for(proc.communicate(), timeout=20)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.communicate()
+            raise RuntimeError("Seek timed out")
+        if proc.returncode != 0 or not os.path.exists(candidate) or os.path.getsize(candidate) < 1024:
+            raise RuntimeError(err.decode(errors="ignore").strip() or "Seek failed")
+    except Exception:
         cleanup_media(candidate)
-        raise RuntimeError(err.decode(errors="ignore").strip() or "Seek failed")
+        raise
 
     old_playback = state.playback_path or track.media_path
     was_paused = state.paused
@@ -764,6 +935,7 @@ async def _relative_seek(chat_id: int, delta: float):
         state.position_offset = target
         state.paused_position = target
         state.started_at = asyncio.get_running_loop().time()
+        state.ignore_stream_end_until = state.started_at + 3.0
         if was_paused:
             await runtime.voice.pause(chat_id)
     except Exception:
@@ -815,7 +987,10 @@ async def _stop(chat_id: int, bot):
 def _queue_text(state):
     if not state.queue:
         return "📋 <b>𝗤𝗨𝗘𝗨𝗘</b>\n\nQueue is empty."
-    lines = [f"<b>{i:02}</b> · {'📺' if t.media_type == 'video' else '🎵'} {escape(t.title)} — {escape(t.requested_name)}" for i, t in enumerate(state.queue[:20], 1)]
+    lines = [
+        f"<b>{i:02}</b> · {'📺' if t.media_type == 'video' else '🎵'} {escape(_short_title(t.title, 36))} — {_mention_user(t.requested_by, t.requested_name)}"
+        for i, t in enumerate(state.queue[:20], 1)
+    ]
     return "📋 <b>𝗤𝗨𝗘𝗨𝗘</b>\n\n" + "\n".join(lines)
 
 
@@ -1115,7 +1290,7 @@ async def skip_command(update, context):
             await update.effective_message.reply_text("Nothing is playing.")
             return
         try:
-            ok = await _advance(chat_id, context.bot)
+            ok = await _advance(chat_id, context.bot, skipped=True)
             await update.effective_message.reply_text("⏭ <b>Skipped.</b>" if ok else "⏹ <b>Queue finished.</b>", parse_mode=ParseMode.HTML)
         except Exception as exc:
             log.exception("Skip failed")
@@ -1132,10 +1307,14 @@ async def pause_command(update, context):
         if not state.current:
             await update.effective_message.reply_text("Nothing is playing.")
             return
-        state.paused_position = _position(state)
-        await runtime.voice.pause(chat_id)
-        state.paused = True
-        await _edit_player_keyboard(context.bot, chat_id, state)
+        try:
+            state.paused_position = _position(state)
+            await runtime.voice.pause(chat_id)
+            state.paused = True
+            await _edit_player_keyboard(context.bot, chat_id, state)
+        except Exception as exc:
+            log.warning("Pause failed in %s: %s", chat_id, exc)
+            await update.effective_message.reply_text(_friendly_music_error(exc, "Pause"), parse_mode=ParseMode.HTML)
 
 
 async def resume_command(update, context):
@@ -1148,11 +1327,15 @@ async def resume_command(update, context):
         if not state.current:
             await update.effective_message.reply_text("Nothing is playing.")
             return
-        state.position_offset = state.paused_position
-        state.started_at = asyncio.get_running_loop().time()
-        await runtime.voice.resume(chat_id)
-        state.paused = False
-        await _edit_player_keyboard(context.bot, chat_id, state)
+        try:
+            state.position_offset = state.paused_position
+            state.started_at = asyncio.get_running_loop().time()
+            await runtime.voice.resume(chat_id)
+            state.paused = False
+            await _edit_player_keyboard(context.bot, chat_id, state)
+        except Exception as exc:
+            log.warning("Resume failed in %s: %s", chat_id, exc)
+            await update.effective_message.reply_text(_friendly_music_error(exc, "Resume"), parse_mode=ParseMode.HTML)
 
 
 async def loop_command(update, context):
@@ -1308,6 +1491,7 @@ async def callback(update, context):
         try:
             added, position = add_favorite(user.id, state.current)
             if added:
+                music_autoplay.schedule_musicapi_event(user.id, state.current.isrc, "like")
                 await call.answer(f"💗 Saved to your favourites (#{position})", show_alert=True)
             elif position == -1:
                 await call.answer("💗 Favourite limit reached (10 songs). Remove a favourite before adding another.", show_alert=True)
@@ -1330,18 +1514,22 @@ async def callback(update, context):
             if not state.current:
                 await call.answer("Nothing is playing.", show_alert=True)
                 return
-            if state.paused:
-                state.position_offset = state.paused_position
-                state.started_at = asyncio.get_running_loop().time()
-                await runtime.voice.resume(chat_id)
-                state.paused = False
-                await call.answer("▶️ Resumed")
-            else:
-                state.paused_position = _position(state)
-                await runtime.voice.pause(chat_id)
-                state.paused = True
-                await call.answer("⏸️ Paused")
-            await _edit_player_keyboard(context.bot, chat_id, state)
+            try:
+                if state.paused:
+                    state.position_offset = state.paused_position
+                    state.started_at = asyncio.get_running_loop().time()
+                    await runtime.voice.resume(chat_id)
+                    state.paused = False
+                    await call.answer("▶️ Resumed")
+                else:
+                    state.paused_position = _position(state)
+                    await runtime.voice.pause(chat_id)
+                    state.paused = True
+                    await call.answer("⏸️ Paused")
+                await _edit_player_keyboard(context.bot, chat_id, state)
+            except Exception as exc:
+                log.warning("Callback pause/resume failed in %s: %s", chat_id, exc)
+                await call.answer("Could not update voice chat state.", show_alert=True)
             return
 
         if action == "skip":
@@ -1349,7 +1537,7 @@ async def callback(update, context):
                 await call.answer("Nothing is playing.", show_alert=True)
                 return
             try:
-                ok = await _advance(chat_id, context.bot)
+                ok = await _advance(chat_id, context.bot, skipped=True)
                 await call.answer("⏭ Skipped" if ok else "⏹ Queue finished")
             except Exception as exc:
                 log.exception("Callback skip failed")
@@ -1444,15 +1632,11 @@ async def on_stream_end(chat_id: int, bot):
                 finally:
                     state.transition = False
                 return
-            await _advance(chat_id, bot)
+            await _advance(chat_id, bot, skipped=False)
         except Exception as exc:
             log.exception("Failed to auto-play next track in chat %s", chat_id)
-            cleanup_media(state.playback_path)
-            state.current = None
-            state.paused = False
-            state.playback_path = None
-            state.card_file_id = None
-            player_manager.remove_if_idle(chat_id)
+            old_path = state.playback_path
+            await _cleanup_idle_vc(chat_id, state, old_path=old_path)
             try:
                 await bot.send_message(chat_id=chat_id, text=_friendly_music_error(exc, "Playback"), parse_mode=ParseMode.HTML)
             except Exception:
@@ -1462,6 +1646,19 @@ async def on_stream_end(chat_id: int, bot):
 async def on_chat_update(chat_id: int, status, bot):
     """Clean up playback state when assistant is kicked/left or VC is closed."""
     monitoring.music_event(f"CHAT UPDATE · cleanup triggered · chat_id={chat_id} · status={status}")
+    hard_flags = (
+        ChatUpdate.Status.KICKED
+        | ChatUpdate.Status.LEFT_GROUP
+        | ChatUpdate.Status.CLOSED_VOICE_CHAT
+    )
     async with player_manager.lock(chat_id):
-        if chat_id in player_manager.players:
-            await _stop(chat_id, bot)
+        state = player_manager.players.get(chat_id)
+        if state is None:
+            return
+        # Delayed BUSY_CALL/DISCARDED_CALL/LEFT_CALL events from a previous call
+        # must not kill a brand-new playback session currently starting up.
+        now = asyncio.get_running_loop().time()
+        if not (status & hard_flags) and (state.transition or now < state.ignore_stream_end_until):
+            log.debug("Ignoring transient ChatUpdate (%s) during transition in %s", status, chat_id)
+            return
+        await _stop(chat_id, bot)

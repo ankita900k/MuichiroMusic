@@ -214,8 +214,8 @@ class AnnieAPI:
                             raise RuntimeError("Annie audio exceeds maximum allowed size")
                         output.write(chunk)
 
-            if written == 0:
-                raise RuntimeError("Annie returned an empty audio file")
+            if written < 1024:
+                raise RuntimeError("Annie returned an empty or corrupted audio file")
 
             return path
         except Exception:

@@ -43,6 +43,77 @@ _http_session: aiohttp.ClientSession | None = None
 _http_session_lock = asyncio.Lock()
 _meta_cache = BoundedTTLCache(max_size=YOUTUBE_META_MAX, ttl_seconds=YOUTUBE_META_TTL)
 
+_EXPLICIT_VARIANT_RE = re.compile(
+    r"\b(official|lyric|lyrical|lyrics|audio|remix|lofi|lo-fi|slowed|reverb|"
+    r"edit|cover|karaoke|instrumental|live|acoustic|sped\s*up|speed\s*up|8d|"
+    r"bass\s*boosted|mashup|unplugged|bgm|ost|status|shorts|reel|reels|"
+    r"teaser|trailer|reaction|amv|nightcore|version|dj)\b",
+    re.IGNORECASE,
+)
+_UNWANTED_EDIT_TERMS = (
+    "edit", "amv", "slowed", "reverb", "sped up", "speed up", "8d",
+    "bass boosted", "tiktok", "shorts", "whatsapp status", "status video",
+    "fan made", "fanmade", "reaction", "karaoke", "nightcore", "mashup",
+    "reel", "reels", "dj remix",
+)
+_SOFT_PENALTY_TERMS = ("remix", "cover", "lofi", "lo-fi", "live", "instrumental")
+
+
+def normalize_song_query(query: str, suffix: str = "official") -> str:
+    """Append 'official' (or 'official lyric') unless query is a URL or explicit variant."""
+    clean = (query or "").strip()
+    if not clean:
+        return clean
+    if clean.startswith(("http://", "https://", "hep-library://")):
+        return clean
+    if _EXPLICIT_VARIANT_RE.search(clean):
+        return clean
+    suffix_clean = (suffix or "official").strip()
+    return f"{clean} {suffix_clean}" if suffix_clean else clean
+
+
+def _score_search_candidate(title: str, channel: str, original_query: str) -> int:
+    """Prefer official/studio/lyric tracks and strongly penalize edits/AMVs/reels."""
+    low_title = (title or "").lower()
+    low_channel = (channel or "").lower()
+    low_query = (original_query or "").lower()
+    score = 0
+
+    for term in _UNWANTED_EDIT_TERMS:
+        if term in low_title and term not in low_query:
+            score -= 120
+    for term in _SOFT_PENALTY_TERMS:
+        if term in low_title and term not in low_query:
+            score -= 45
+
+    if low_channel.endswith(" - topic"):
+        score += 70
+    if any(tag in low_channel for tag in ("vevo", "official", "records", "t-series", "sony music", "zee music", "yrf", "saregama")):
+        score += 40
+    elif "music" in low_channel:
+        score += 15
+
+    if any(tag in low_title for tag in ("official audio", "official lyric", "official lyrics", "official music video", "official video")):
+        score += 50
+    elif "official" in low_title:
+        score += 30
+    elif "lyric" in low_title:
+        score += 20
+
+    # Reward matching words from the user's original query.
+    query_words = [w for w in re.findall(r"[a-z0-9]{2,}", low_query) if w not in {"official", "lyric", "lyrics", "song", "audio"}]
+    if query_words:
+        matched = sum(1 for w in query_words if w in low_title or w in low_channel)
+        score += matched * 12
+
+    return score
+
+
+def _is_bad_edit(title: str, original_query: str) -> bool:
+    low_title = (title or "").lower()
+    low_query = (original_query or "").lower()
+    return any(term in low_title and term not in low_query for term in _UNWANTED_EDIT_TERMS)
+
 
 async def _get_http_session() -> aiohttp.ClientSession:
     global _http_session
@@ -319,7 +390,7 @@ def _remove_tree(root: Path) -> None:
         pass
 
 
-async def _search_library(query: str) -> dict[str, Any]:
+async def _search_library_raw(query: str) -> list[dict[str, Any]]:
     headers = _headers()
     timeout = aiohttp.ClientTimeout(total=35, connect=CONNECT_TIMEOUT, sock_read=25)
     try:
@@ -337,12 +408,48 @@ async def _search_library(query: str) -> dict[str, Any]:
         raise HepMusicError(0, "Hep.gg search timed out") from exc
     except aiohttp.ClientError as exc:
         raise HepMusicError(0, f"Hep.gg network request failed: {type(exc).__name__}") from exc
+    return _unwrap_search(payload)
 
-    results = _unwrap_search(payload)
+
+def _pick_best_library_item(results: list[dict[str, Any]], query: str) -> dict[str, Any]:
+    """Choose the best studio/official match instead of blindly taking index 0."""
+    scored: list[tuple[int, int, dict[str, Any]]] = []
+    for idx, item in enumerate(results[:10]):
+        title = str(_candidate_value(item, "title", "name", "track_name") or "")
+        artist_value = _candidate_value(item, "artist", "artists", "artist_name", "performer")
+        if isinstance(artist_value, list):
+            artist_value = ", ".join(str(x.get("name", x)) if isinstance(x, dict) else str(x) for x in artist_value)
+        artist = str(artist_value or "")
+        # Negative index keeps API order as tie-breaker.
+        scored.append((_score_search_candidate(title, artist, query), -idx, item))
+    scored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    return scored[0][2]
+
+
+async def search_library_isrc(query: str) -> str | None:
+    """Best-effort ISRC lookup via Hep.gg for seeding MusicAPI recommendations."""
+    if not (os.getenv("HEP_MUSIC_API_KEY") or HEP_API_KEY).strip():
+        return None
+    clean = (query or "").strip()
+    if not clean:
+        return None
+    try:
+        results = await _search_library_raw(clean)
+        if not results:
+            return None
+        item = _pick_best_library_item(results, clean)
+        isrc = str(_candidate_value(item, "isrc", "ISRC", "isrc_code") or "").strip().upper()
+        return isrc if re.fullmatch(r"[A-Z0-9]{12}", isrc) else None
+    except Exception:
+        return None
+
+
+async def _search_library(query: str) -> dict[str, Any]:
+    results = await _search_library_raw(query)
     if not results:
         raise HepMusicError(404, "No matching track was found in the Hep.gg music library")
 
-    item = results[0]
+    item = _pick_best_library_item(results, query)
     isrc = str(_candidate_value(item, "isrc", "ISRC", "isrc_code") or "").strip().upper()
     title = str(_candidate_value(item, "title", "name", "track_name") or query).strip()
     artist_value = _candidate_value(item, "artist", "artists", "artist_name", "performer")
@@ -440,12 +547,12 @@ def _iso8601_duration(value: str | None) -> int | None:
     return total or None
 
 
-async def _youtube_data_api_metadata(target: str) -> dict[str, Any]:
+async def _youtube_data_api_metadata(target: str, prefer_official: bool = False) -> dict[str, Any]:
     """Fetch official YouTube metadata first; this never downloads media bytes."""
     key = (os.getenv("YOUTUBE_API_KEY") or "").strip()
     if not key:
         return {}
-    cache_key = f"ytapi:{target.strip().lower()}"
+    cache_key = f"ytapi:{int(prefer_official)}:{target.strip().lower()}"
     cached = _meta_cache.get(cache_key)
     if cached is not None:
         return dict(cached)
@@ -454,23 +561,57 @@ async def _youtube_data_api_metadata(target: str) -> dict[str, Any]:
         video_id = _youtube_video_id(target)
         session = await _get_http_session()
         if not video_id:
-            params = {
-                "part": "snippet", "type": "video", "maxResults": "1",
-                "q": target, "key": key,
-                "regionCode": os.getenv("YOUTUBE_REGION_CODE", "IN"),
-                "relevanceLanguage": os.getenv("YOUTUBE_RELEVANCE_LANGUAGE", "en"),
-            }
-            async with session.get("https://www.googleapis.com/youtube/v3/search", params=params, timeout=timeout) as response:
-                if response.status != 200:
-                    log.warning("YouTube Data API search returned HTTP %s", response.status)
-                    return {}
-                payload = await response.json(content_type=None)
-            items = payload.get("items") or []
-            if not items:
+            search_queries = (
+                [
+                    normalize_song_query(target, "official"),
+                    normalize_song_query(target, "official lyric"),
+                ]
+                if prefer_official
+                else [target]
+            )
+            # Deduplicate while preserving order (e.g. if user already typed 'official').
+            deduped_queries = list(dict.fromkeys(q for q in search_queries if q))
+            best_video_id = None
+            best_score = -10_000
+            for q in deduped_queries:
+                params = {
+                    "part": "snippet",
+                    "type": "video",
+                    "maxResults": "6" if prefer_official else "1",
+                    "q": q,
+                    "key": key,
+                    "regionCode": os.getenv("YOUTUBE_REGION_CODE", "IN"),
+                    "relevanceLanguage": os.getenv("YOUTUBE_RELEVANCE_LANGUAGE", "en"),
+                }
+                if prefer_official:
+                    params["videoCategoryId"] = "10"
+                async with session.get("https://www.googleapis.com/youtube/v3/search", params=params, timeout=timeout) as response:
+                    if response.status != 200:
+                        log.warning("YouTube Data API search returned HTTP %s", response.status)
+                        continue
+                    payload = await response.json(content_type=None)
+                items = payload.get("items") or []
+                for item in items:
+                    cand_id = (item.get("id") or {}).get("videoId")
+                    if not cand_id:
+                        continue
+                    if not prefer_official:
+                        best_video_id = cand_id
+                        break
+                    snippet = item.get("snippet") or {}
+                    score = _score_search_candidate(
+                        snippet.get("title") or "",
+                        snippet.get("channelTitle") or "",
+                        target,
+                    )
+                    if score > best_score:
+                        best_score = score
+                        best_video_id = cand_id
+                if best_video_id and (not prefer_official or best_score >= 0):
+                    break
+            if not best_video_id:
                 return {}
-            video_id = ((items[0].get("id") or {}).get("videoId"))
-            if not video_id:
-                return {}
+            video_id = best_video_id
 
         params = {"part": "snippet,contentDetails", "id": video_id, "key": key}
         async with session.get("https://www.googleapis.com/youtube/v3/videos", params=params, timeout=timeout) as response:
@@ -508,9 +649,9 @@ def _cookiefile_path() -> str | None:
     return None
 
 
-def _yt_dlp_metadata_sync(target: str) -> dict[str, Any]:
+def _yt_dlp_metadata_sync(target: str, prefer_official: bool = False) -> dict[str, Any]:
     """Resolve public metadata only; Annie remains the audio download provider."""
-    cache_key = f"ytdlp:{target.strip().lower()}"
+    cache_key = f"ytdlp:{int(prefer_official)}:{target.strip().lower()}"
     cached = _meta_cache.get(cache_key)
     if cached is not None:
         return dict(cached)
@@ -520,7 +661,16 @@ def _yt_dlp_metadata_sync(target: str) -> dict[str, Any]:
         log.warning("yt-dlp is not installed; Annie metadata enrichment is unavailable")
         return {}
 
-    source = target if target.startswith(("http://", "https://")) else f"ytsearch1:{target}"
+    is_url = target.startswith(("http://", "https://"))
+    if is_url:
+        sources = [target]
+    elif prefer_official:
+        q1 = normalize_song_query(target, "official")
+        q2 = normalize_song_query(target, "official lyric")
+        sources = [f"ytsearch5:{q}" for q in dict.fromkeys((q1, q2)) if q]
+    else:
+        sources = [f"ytsearch1:{target}"]
+
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -529,17 +679,40 @@ def _yt_dlp_metadata_sync(target: str) -> dict[str, Any]:
         "extract_flat": False,
         "socket_timeout": min(12, YTDLP_TIMEOUT),
         "retries": 1,
-        "playlist_items": "1",
+        "playlist_items": "1:5" if (prefer_official and not is_url) else "1",
     }
     cookiefile = _cookiefile_path()
     if cookiefile:
         options["cookiefile"] = cookiefile
     try:
+        best_info: dict[str, Any] = {}
+        best_score = -10_000
         with yt_dlp.YoutubeDL(options) as ydl:
-            info = ydl.extract_info(source, download=False)
-        if isinstance(info, dict) and isinstance(info.get("entries"), list):
-            info = next((entry for entry in info["entries"] if isinstance(entry, dict)), {})
-        if not isinstance(info, dict):
+            for source in sources:
+                info = ydl.extract_info(source, download=False)
+                entries: list[dict[str, Any]] = []
+                if isinstance(info, dict) and isinstance(info.get("entries"), list):
+                    entries = [entry for entry in info["entries"] if isinstance(entry, dict)]
+                elif isinstance(info, dict):
+                    entries = [info]
+                if not entries:
+                    continue
+                if not prefer_official or is_url:
+                    best_info = entries[0]
+                    break
+                for entry in entries:
+                    score = _score_search_candidate(
+                        str(entry.get("track") or entry.get("title") or ""),
+                        str(entry.get("channel") or entry.get("uploader") or entry.get("artist") or ""),
+                        target,
+                    )
+                    if score > best_score:
+                        best_score = score
+                        best_info = entry
+                if best_info and best_score >= 0:
+                    break
+        info = best_info
+        if not info:
             return {}
 
         artist = (
@@ -577,14 +750,27 @@ async def _resolve_with_annie(target: str) -> dict[str, Any]:
     """Download audio from Annie and enrich missing fields independently."""
     # Official YouTube Data API is the primary metadata/search source. Only
     # fall back to yt-dlp when the API is unavailable or returns incomplete data.
-    api_info = await _youtube_data_api_metadata(target)
+    # Always append 'official' / 'official lyric' for non-URL song queries so
+    # fan edits, slowed/reverb uploads, and AMVs are skipped.
+    api_info = await _youtube_data_api_metadata(target, prefer_official=True)
     useful_api = bool(api_info.get("title") and api_info.get("id"))
-    yt_info = api_info if useful_api else await asyncio.to_thread(_yt_dlp_metadata_sync, target)
+    yt_info = api_info if useful_api else await asyncio.to_thread(_yt_dlp_metadata_sync, target, True)
     if useful_api:
         log.debug("YouTube metadata resolved with YouTube Data API")
     elif yt_info:
         log.info("YouTube Data API unavailable/incomplete; using yt-dlp metadata fallback")
-    path = await annie.prepare_audio(target)
+
+    resolved_url = yt_info.get("webpage_url")
+    official_query = normalize_song_query(target, "official")
+    annie_target = resolved_url if (isinstance(resolved_url, str) and resolved_url.startswith(("http://", "https://"))) else official_query
+    try:
+        path = await annie.prepare_audio(annie_target)
+    except Exception:
+        if annie_target != official_query:
+            log.info("Annie failed on resolved URL; retrying with official query fallback")
+            path = await annie.prepare_audio(official_query)
+        else:
+            raise
     raw = _annie_payload_metadata(getattr(annie, "last_metadata", {}) or {})
 
     def first(*values):
@@ -647,15 +833,15 @@ async def _resolve_with_annie(target: str) -> dict[str, Any]:
     }
 
 
-async def resolve_youtube_metadata(target: str) -> dict[str, Any]:
+async def resolve_youtube_metadata(target: str, prefer_official: bool = False) -> dict[str, Any]:
     """Resolve YouTube metadata using Data API first, yt-dlp second."""
     target = target.strip()
     if not target:
         raise ValueError("Empty video query")
-    info = await _youtube_data_api_metadata(target)
+    info = await _youtube_data_api_metadata(target, prefer_official=prefer_official)
     if info.get("id") and info.get("title"):
         return info
-    fallback = await asyncio.to_thread(_yt_dlp_metadata_sync, target)
+    fallback = await asyncio.to_thread(_yt_dlp_metadata_sync, target, prefer_official)
     if fallback:
         log.info("YouTube Data API unavailable/incomplete; yt-dlp supplied video metadata")
         return fallback

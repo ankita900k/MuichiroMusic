@@ -35,7 +35,7 @@ DEFAULT_WELCOME = (
     "🔗 <b>Username:</b> {username_display}\n"
     "🆔 <b>User ID:</b> <code>{user_id}</code>\n"
     "👥 <b>Member No.:</b> <code>#{count}</code>\n"
-    "</blockquote>\n\n"
+    "</blockquote>\n"
     "━━━━━━━━━━━━━━━━━━━━\n"
     "<i>Make yourself at home &amp; enjoy your stay.</i>"
 )
@@ -163,7 +163,7 @@ def _welcome_buttons(me_username: str | None, user) -> InlineKeyboardMarkup:
         row.append(
             InlineKeyboardButton(
                 "👤 View Profile",
-                url=f"https://t.me/{user.username}",
+                url=f"tg://openmessage?user_id={user.userid}",
                 style="primary",
             )
         )

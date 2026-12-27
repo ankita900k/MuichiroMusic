@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from datetime import datetime, timezone
 import logging
 import os
 import random
@@ -27,11 +28,17 @@ _CACHE_TTL_SECONDS = 30.0
 _status_cache: dict[int, tuple[float, bool]] = {}
 _search_cache = BoundedTTLCache(max_size=64, ttl_seconds=600)
 
+_ISRC_RE = re.compile(r"^[A-Z0-9]{12}$")
+_MUSICAPI_EVENTS = {"play", "skip", "complete", "like", "dislike"}
+
 # Bounded per-chat history (keeps RAM minimal on Render's 512 MB free tier).
 _RECENT_IDS: dict[int, deque[str]] = {}
+_RECENT_ISRCS: dict[int, deque[str]] = {}
+_SKIPPED_ISRCS: dict[int, deque[str]] = {}
 _RECENT_TITLES: dict[int, deque[str]] = {}
 _RECENT_ARTISTS: dict[int, deque[str]] = {}
 _MAX_RECENT_SONGS = 30
+_MAX_RECENT_ISRCS = 50
 _MAX_RECENT_ARTISTS = 10
 
 _EPISODE_RE = re.compile(r"(?:ep(?:isode)?\s*\d+|s\d+e\d+|season\s+\d+)", re.IGNORECASE)
@@ -211,12 +218,34 @@ def _same_song(first: str, second: str) -> bool:
     return bool(sf and sf == lf and len(sf) >= 7)
 
 
-def record_played(chat_id: int, video_id: str | None, title: str, artist: str = "") -> None:
-    """Remember recently played tracks so AutoPlay does not repeat them."""
+def _clean_isrc(value: str | None) -> str | None:
+    if not value:
+        return None
+    cleaned = re.sub(r"[\s\-]+", "", str(value).strip().upper())
+    return cleaned if _ISRC_RE.fullmatch(cleaned) else None
+
+
+def record_played(
+    chat_id: int,
+    video_id: str | None,
+    title: str,
+    artist: str = "",
+    isrc: str | None = None,
+) -> None:
+    """Remember recently played tracks/ISRCs so AutoPlay does not repeat them."""
     cid = int(chat_id)
     if video_id:
         ids = _RECENT_IDS.setdefault(cid, deque(maxlen=_MAX_RECENT_SONGS))
         ids.append(str(video_id))
+    clean_isrc = _clean_isrc(isrc)
+    if clean_isrc:
+        isrcs = _RECENT_ISRCS.setdefault(cid, deque(maxlen=_MAX_RECENT_ISRCS))
+        try:
+            isrcs.remove(clean_isrc)
+        except ValueError:
+            pass
+        # Newest-first ordering matches MusicAPI's /recommendations/next contract.
+        isrcs.appendleft(clean_isrc)
     norm = normalize_title(title)
     if norm and len(norm) >= 4:
         titles = _RECENT_TITLES.setdefault(cid, deque(maxlen=_MAX_RECENT_SONGS))
@@ -226,8 +255,37 @@ def record_played(chat_id: int, video_id: str | None, title: str, artist: str = 
         artists.append(artist.strip().lower())
 
 
-def is_recent(chat_id: int, video_id: str | None, title: str) -> bool:
+def record_skipped(
+    chat_id: int,
+    isrc: str | None = None,
+    video_id: str | None = None,
+    title: str = "",
+) -> None:
+    """Record a manual skip so MusicAPI can steer AutoPlay away from it."""
     cid = int(chat_id)
+    clean_isrc = _clean_isrc(isrc)
+    if clean_isrc:
+        skipped = _SKIPPED_ISRCS.setdefault(cid, deque(maxlen=_MAX_RECENT_ISRCS))
+        try:
+            skipped.remove(clean_isrc)
+        except ValueError:
+            pass
+        skipped.appendleft(clean_isrc)
+    if video_id:
+        ids = _RECENT_IDS.setdefault(cid, deque(maxlen=_MAX_RECENT_SONGS))
+        ids.append(str(video_id))
+    norm = normalize_title(title)
+    if norm and len(norm) >= 4:
+        titles = _RECENT_TITLES.setdefault(cid, deque(maxlen=_MAX_RECENT_SONGS))
+        titles.append(norm)
+
+
+def is_recent(chat_id: int, video_id: str | None, title: str, isrc: str | None = None) -> bool:
+    cid = int(chat_id)
+    clean_isrc = _clean_isrc(isrc)
+    if clean_isrc:
+        if clean_isrc in _RECENT_ISRCS.get(cid, ()) or clean_isrc in _SKIPPED_ISRCS.get(cid, ()):
+            return True
     if video_id and str(video_id) in _RECENT_IDS.get(cid, ()):
         return True
     norm = normalize_title(title)
@@ -241,6 +299,8 @@ def is_recent(chat_id: int, video_id: str | None, title: str) -> bool:
 def clear_chat_history(chat_id: int) -> None:
     cid = int(chat_id)
     _RECENT_IDS.pop(cid, None)
+    _RECENT_ISRCS.pop(cid, None)
+    _SKIPPED_ISRCS.pop(cid, None)
     _RECENT_TITLES.pop(cid, None)
     _RECENT_ARTISTS.pop(cid, None)
     _status_cache.pop(cid, None)
@@ -339,6 +399,319 @@ def build_queries(
         if q and len(q) > 3 and q not in deduped:
             deduped.append(q)
     return deduped[:6], resolved_artist, lang, mood
+
+
+# ── MusicAPI Recommendations integration (https://musicapi.com/docs) ────────
+
+def _musicapi_config() -> tuple[str, str, str, str]:
+    base_url = (os.getenv("MUSICAPI_BASE_URL") or "https://api.musicapi.com").rstrip("/")
+    client_id = (os.getenv("MUSICAPI_CLIENT_ID") or "").strip()
+    client_secret = (os.getenv("MUSICAPI_CLIENT_SECRET") or "").strip()
+    catalogue = (os.getenv("MUSICAPI_CATALOGUE") or "").strip()
+    return base_url, client_id, client_secret, catalogue
+
+
+def is_musicapi_configured() -> bool:
+    _, client_id, _, _ = _musicapi_config()
+    return bool(client_id)
+
+
+def _musicapi_auth(client_id: str, client_secret: str) -> tuple[aiohttp.BasicAuth | None, dict[str, str]]:
+    if client_secret:
+        return aiohttp.BasicAuth(client_id, client_secret), {"User-Agent": "MuichiroMusic/2.0"}
+    return None, {"Authorization": f"Token {client_id}", "User-Agent": "MuichiroMusic/2.0"}
+
+
+def _parse_musicapi_tracks(payload: Any) -> list[dict[str, Any]]:
+    if not isinstance(payload, dict):
+        return []
+    raw_tracks = payload.get("tracks")
+    if not isinstance(raw_tracks, list):
+        return []
+    parsed: list[dict[str, Any]] = []
+    for item in raw_tracks:
+        if not isinstance(item, dict):
+            continue
+        isrc = _clean_isrc(item.get("isrc"))
+        if not isrc:
+            continue
+        title = str(item.get("title") or "").strip()
+        artist_raw = item.get("artist")
+        if isinstance(artist_raw, dict):
+            artist = str(artist_raw.get("name") or "").strip()
+        elif isinstance(artist_raw, list):
+            artist = ", ".join(
+                str(a.get("name") if isinstance(a, dict) else a).strip()
+                for a in artist_raw
+                if a
+            )
+        else:
+            artist = str(artist_raw or "").strip()
+        try:
+            score = float(item.get("score") or 0.0)
+        except (TypeError, ValueError):
+            score = 0.0
+        parsed.append(
+            {
+                "isrc": isrc,
+                "id": isrc,
+                "title": title,
+                "artist": artist,
+                "score": score,
+                "url": None,
+                "source": "musicapi",
+            }
+        )
+    return parsed
+
+
+async def _musicapi_isrc_lookup(isrc: str) -> tuple[str, str]:
+    """Resolve missing title/artist metadata for a recommended ISRC if supported."""
+    base_url, client_id, client_secret, _ = _musicapi_config()
+    if not client_id:
+        return "", ""
+    cache_key = f"mapi_isrc:{isrc}"
+    cached = _search_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    from .downloader import _get_http_session
+
+    auth, headers = _musicapi_auth(client_id, client_secret)
+    timeout = aiohttp.ClientTimeout(total=8, connect=4, sock_read=5)
+    try:
+        session = await _get_http_session()
+        async with session.get(
+            f"{base_url}/public/isrc/{isrc}",
+            auth=auth,
+            headers=headers,
+            timeout=timeout,
+        ) as resp:
+            if resp.status != 200:
+                return "", ""
+            payload = await resp.json(content_type=None)
+        if not isinstance(payload, dict):
+            return "", ""
+        node = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        title = str(node.get("title") or node.get("name") or "").strip()
+        artists = node.get("artists") or node.get("artist")
+        if isinstance(artists, list):
+            artist = ", ".join(
+                str(a.get("name") if isinstance(a, dict) else a).strip()
+                for a in artists
+                if a
+            )
+        elif isinstance(artists, dict):
+            artist = str(artists.get("name") or "").strip()
+        else:
+            artist = str(artists or "").strip()
+        if title:
+            _search_cache.set(cache_key, (title, artist))
+        return title, artist
+    except Exception as exc:
+        log.debug("MusicAPI ISRC lookup failed for %s: %s", isrc, type(exc).__name__)
+        return "", ""
+
+
+async def _musicapi_next_tracks(
+    chat_id: int,
+    seed_isrc: str | None,
+    user_id: int | str | None = None,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Query MusicAPI /public/recommendations/next then fall back to /similar-tracks."""
+    base_url, client_id, client_secret, catalogue = _musicapi_config()
+    if not client_id:
+        return []
+    from .downloader import _get_http_session
+
+    cid = int(chat_id)
+    auth, headers = _musicapi_auth(client_id, client_secret)
+    timeout = aiohttp.ClientTimeout(total=10, connect=4, sock_read=6)
+    session = await _get_http_session()
+
+    recent_isrcs = list(_RECENT_ISRCS.get(cid, ()))
+    if seed_isrc and seed_isrc not in recent_isrcs:
+        recent_isrcs.insert(0, seed_isrc)
+    skipped_isrcs = list(_SKIPPED_ISRCS.get(cid, ()))
+    exclude_isrcs = list(dict.fromkeys([*recent_isrcs, *skipped_isrcs]))[:1000]
+
+    candidates: list[dict[str, Any]] = []
+
+    # 1) Session-aware /next endpoint (uses recent & skipped ISRCs).
+    if recent_isrcs:
+        body: dict[str, Any] = {
+            "recent": recent_isrcs[:50],
+            "limit": min(50, max(1, limit)),
+            "maxPerArtist": 2,
+        }
+        if skipped_isrcs:
+            body["skipped"] = skipped_isrcs[:50]
+        if exclude_isrcs:
+            body["exclude"] = exclude_isrcs
+        if catalogue:
+            body["catalogue"] = catalogue
+        # MusicAPI requires Client Secret (Basic auth) when userId is sent.
+        if client_secret and user_id:
+            body["userId"] = str(user_id)[:128]
+        try:
+            async with session.post(
+                f"{base_url}/public/recommendations/next",
+                json=body,
+                auth=auth,
+                headers=headers,
+                timeout=timeout,
+            ) as resp:
+                if resp.status == 200:
+                    payload = await resp.json(content_type=None)
+                    candidates = _parse_musicapi_tracks(payload)
+                else:
+                    log.debug("MusicAPI /next returned HTTP %s", resp.status)
+        except Exception as exc:
+            log.debug("MusicAPI /next request failed: %s", type(exc).__name__)
+
+    # 2) Track-seeded /similar-tracks fallback.
+    if not candidates and seed_isrc:
+        params: dict[str, str] = {
+            "isrc": seed_isrc,
+            "limit": str(min(50, max(1, limit))),
+            "maxPerArtist": "2",
+        }
+        if catalogue:
+            params["catalogue"] = catalogue
+        try:
+            async with session.get(
+                f"{base_url}/public/recommendations/similar-tracks",
+                params=params,
+                auth=auth,
+                headers=headers,
+                timeout=timeout,
+            ) as resp:
+                if resp.status == 200:
+                    payload = await resp.json(content_type=None)
+                    candidates = _parse_musicapi_tracks(payload)
+                else:
+                    log.debug("MusicAPI /similar-tracks returned HTTP %s", resp.status)
+        except Exception as exc:
+            log.debug("MusicAPI /similar-tracks request failed: %s", type(exc).__name__)
+
+    return candidates
+
+
+async def _find_via_musicapi(
+    chat_id: int,
+    *,
+    last_title: str,
+    last_artist: str = "",
+    last_isrc: str | None = None,
+    user_id: int | str | None = None,
+) -> dict[str, Any] | None:
+    if not is_musicapi_configured():
+        return None
+
+    cid = int(chat_id)
+    seed_isrc = _clean_isrc(last_isrc)
+    if not seed_isrc:
+        recent = _RECENT_ISRCS.get(cid)
+        if recent:
+            seed_isrc = recent[0]
+    if not seed_isrc and last_title:
+        from .downloader import search_library_isrc
+
+        lookup_query = f"{last_title} {last_artist}".strip() if last_artist and last_artist.lower() != "unknown artist" else last_title
+        seed_isrc = await search_library_isrc(lookup_query)
+    if not seed_isrc:
+        return None
+
+    candidates = await _musicapi_next_tracks(cid, seed_isrc, user_id=user_id, limit=12)
+    if not candidates:
+        return None
+
+    last_norm = normalize_title(last_title)
+    for item in candidates:
+        isrc = item["isrc"]
+        title = item.get("title") or ""
+        artist = item.get("artist") or ""
+        if isrc == seed_isrc:
+            continue
+        if is_recent(cid, None, title, isrc=isrc):
+            continue
+        if title and last_norm and normalize_title(title) == last_norm:
+            continue
+        if title and any(bad in title.lower() for bad in _BAD_WORDS):
+            continue
+        if not title:
+            looked_title, looked_artist = await _musicapi_isrc_lookup(isrc)
+            if looked_title:
+                if is_recent(cid, None, looked_title, isrc=isrc):
+                    continue
+                item["title"] = looked_title
+                item["artist"] = looked_artist or artist
+        return item
+    return None
+
+
+async def send_musicapi_event(
+    user_id: int | str | None,
+    isrc: str | None,
+    event_type: str,
+    ms_played: int | None = None,
+) -> None:
+    """Best-effort listening event reporter for MusicAPI personal recommendations."""
+    if event_type not in _MUSICAPI_EVENTS or not user_id:
+        return
+    clean_isrc = _clean_isrc(isrc)
+    if not clean_isrc:
+        return
+    base_url, client_id, client_secret, _ = _musicapi_config()
+    if not (client_id and client_secret):
+        return
+    event: dict[str, Any] = {
+        "userId": str(user_id)[:128],
+        "isrc": clean_isrc,
+        "type": event_type,
+        "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if ms_played is not None:
+        event["msPlayed"] = max(0, min(86_400_000, int(ms_played)))
+
+    from .downloader import _get_http_session
+
+    auth, headers = _musicapi_auth(client_id, client_secret)
+    timeout = aiohttp.ClientTimeout(total=6, connect=3, sock_read=4)
+    try:
+        session = await _get_http_session()
+        async with session.post(
+            f"{base_url}/public/recommendations/events",
+            json={"events": [event]},
+            auth=auth,
+            headers=headers,
+            timeout=timeout,
+        ) as resp:
+            if resp.status >= 400:
+                log.debug("MusicAPI /events returned HTTP %s", resp.status)
+    except Exception as exc:
+        log.debug("MusicAPI /events skipped: %s", type(exc).__name__)
+
+
+def schedule_musicapi_event(
+    user_id: int | str | None,
+    isrc: str | None,
+    event_type: str,
+    ms_played: int | None = None,
+) -> None:
+    """Schedule a non-blocking MusicAPI taste event without delaying playback."""
+    if event_type not in _MUSICAPI_EVENTS or not user_id or not _clean_isrc(isrc):
+        return
+    _, client_id, client_secret, _ = _musicapi_config()
+    if not (client_id and client_secret):
+        return
+    try:
+        asyncio.get_running_loop().create_task(
+            send_musicapi_event(user_id, isrc, event_type, ms_played=ms_played),
+            name=f"musicapi-event-{event_type}",
+        )
+    except RuntimeError:
+        pass
 
 
 # ── Search providers (YouTube Data API v3 first, yt-dlp fallback) ───────────
@@ -528,8 +901,30 @@ async def find_next_similar(
     last_title: str,
     last_artist: str = "",
     last_video_id: str | None = None,
+    last_isrc: str | None = None,
+    user_id: int | str | None = None,
 ) -> dict[str, Any] | None:
-    """Find the best non-repeated similar song for AutoPlay."""
+    """Find the best non-repeated similar song (MusicAPI first, YouTube fallback)."""
+    # 1) Primary: MusicAPI playlist co-occurrence / session recommendations.
+    try:
+        api_candidate = await _find_via_musicapi(
+            chat_id,
+            last_title=last_title,
+            last_artist=last_artist,
+            last_isrc=last_isrc,
+            user_id=user_id,
+        )
+        if api_candidate:
+            log.info(
+                "AutoPlay picked MusicAPI track %s (%s)",
+                api_candidate.get("isrc"),
+                api_candidate.get("title") or "no-title",
+            )
+            return api_candidate
+    except Exception as exc:
+        log.debug("MusicAPI AutoPlay lookup skipped: %s", type(exc).__name__)
+
+    # 2) Fallback: smart YouTube Data API / yt-dlp official-track search.
     recent_artists = list(_RECENT_ARTISTS.get(int(chat_id), ()))
     queries, artist, lang, mood = build_queries(last_title, last_artist, recent_artists)
     random.shuffle(queries)

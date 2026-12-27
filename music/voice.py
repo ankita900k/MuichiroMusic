@@ -2,15 +2,34 @@ import asyncio
 import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 
 from pyrogram import Client
 from pytgcalls import PyTgCalls
+from pytgcalls.exceptions import (
+    CallBusy,
+    CallDiscarded,
+    NoActiveGroupCall,
+    NoAudioSourceFound,
+    NoVideoSourceFound,
+    NotInCallError,
+    TimedOutAnswer,
+)
 from pytgcalls.types import AudioQuality, ChatUpdate, MediaStream, StreamEnded, VideoQuality
+
+try:
+    from ntgcalls import TelegramServerError
+except Exception:  # pragma: no cover - optional internal import
+    class TelegramServerError(Exception):
+        pass
 
 from core.ram_manager import FFMPEG_THREADS, FFMPEG_VIDEO_TIMEOUT
 
 log = logging.getLogger(__name__)
+
+MIN_VALID_MEDIA_BYTES = 1024
+STREAM_END_DEBOUNCE_SECONDS = 1.5
 
 
 class VoiceChat:
@@ -39,6 +58,7 @@ class VoiceChat:
         self.started = False
         self._dialogs_warmed = False
         self._join_locks: dict[int, asyncio.Lock] = {}
+        self._last_stream_end: dict[int, float] = {}
 
     async def start(self):
         if self.started:
@@ -183,20 +203,91 @@ class VoiceChat:
                 f"Last error: {type(last_error).__name__}: {last_error}"
             ) from last_error
 
+    @staticmethod
+    def _validate_media_file(path: str, label: str = "media") -> str:
+        if not path or not os.path.isfile(path):
+            raise ValueError(f"Prepared {label} file is missing")
+        try:
+            size = os.path.getsize(path)
+        except OSError as exc:
+            raise ValueError(f"Prepared {label} file is unreadable") from exc
+        if size < MIN_VALID_MEDIA_BYTES:
+            raise ValueError(f"Prepared {label} file is empty or corrupted ({size} bytes)")
+        return str(Path(path).resolve())
+
+    async def _safe_play(self, chat_id: int, stream: MediaStream) -> None:
+        """Call PyTgCalls.play with peer-cache refresh and transient-call recovery."""
+        await self._ensure_peer_cached(chat_id)
+        last_exc: BaseException | None = None
+        for attempt in range(2):
+            try:
+                await self.calls.play(chat_id, stream)
+                return
+            except NoActiveGroupCall as exc:
+                raise RuntimeError(
+                    "No active voice chat found in this group. Start a voice chat first, then try /play again."
+                ) from exc
+            except (NoAudioSourceFound, NoVideoSourceFound) as exc:
+                raise RuntimeError(
+                    "The downloaded media file has no playable stream. Please try another track."
+                ) from exc
+            except (CallBusy, CallDiscarded, TelegramServerError, TimedOutAnswer, ConnectionError, OSError) as exc:
+                last_exc = exc
+                if attempt == 1:
+                    break
+                log.warning(
+                    "Transient VC playback error in %s (%s: %s); resetting call and retrying once",
+                    chat_id, type(exc).__name__, exc,
+                )
+                try:
+                    await self.calls.leave_call(chat_id)
+                except Exception:
+                    pass
+                await asyncio.sleep(0.5)
+                try:
+                    await self._ensure_peer_cached(chat_id)
+                except Exception:
+                    pass
+            except (KeyError, ValueError) as exc:
+                last_exc = exc
+                msg = str(exc).lower()
+                if attempt == 0 and ("peer" in msg or "chat" in msg):
+                    log.warning("Peer resolution error in %s; refreshing dialog cache and retrying", chat_id)
+                    await self._warm_dialog_cache(chat_id)
+                    await asyncio.sleep(0.3)
+                    continue
+                raise
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc).lower()
+                if attempt == 0 and any(tok in msg for tok in ("peer_id_invalid", "groupcall_invalid", "call_already", "connection", "timeout", "transport")):
+                    log.warning("Recoverable VC error in %s (%s: %s); retrying once", chat_id, type(exc).__name__, exc)
+                    try:
+                        await self.calls.leave_call(chat_id)
+                    except Exception:
+                        pass
+                    await asyncio.sleep(0.5)
+                    try:
+                        await self._warm_dialog_cache(chat_id)
+                    except Exception:
+                        pass
+                    continue
+                raise
+        raise RuntimeError(
+            f"Voice chat playback failed after retry ({type(last_exc).__name__}: {last_exc})"
+        ) from last_exc
+
     async def play(self, chat_id: int, path: str):
         if not self.started:
             raise RuntimeError("Music voice layer is not started")
-        if not path or not os.path.exists(path):
-            raise ValueError("Prepared audio file is missing")
-
-        await self._ensure_peer_cached(chat_id)
+        resolved_path = self._validate_media_file(path, label="audio")
 
         stream = MediaStream(
-            str(Path(path).resolve()),
+            resolved_path,
             AudioQuality.HIGH,
             video_flags=MediaStream.Flags.IGNORE,
         )
-        await self.calls.play(chat_id, stream)
+        await self._safe_play(chat_id, stream)
 
     async def prepare_video_for_vc(self, path: str) -> str:
         """Normalize a video for reliable 480p group-call playback.
@@ -255,33 +346,41 @@ class VoiceChat:
         """Cast a normalized MP4 with a 480p video profile into a group call."""
         if not self.started:
             raise RuntimeError("Music voice layer is not started")
-        if not path or not os.path.exists(path):
-            raise ValueError("Prepared video file is missing")
-        await self._ensure_peer_cached(chat_id)
+        resolved_path = self._validate_media_file(path, label="video")
         stream = MediaStream(
-            str(Path(path).resolve()),
+            resolved_path,
             AudioQuality.HIGH,
             VideoQuality.SD_480p,
         )
-        await self.calls.play(chat_id, stream)
+        await self._safe_play(chat_id, stream)
 
     async def pause(self, chat_id: int):
-        await self.calls.pause(chat_id)
+        try:
+            await self.calls.pause(chat_id)
+        except (NotInCallError, NoActiveGroupCall) as exc:
+            raise RuntimeError("No active voice chat playback to pause.") from exc
 
     async def resume(self, chat_id: int):
-        await self.calls.resume(chat_id)
+        try:
+            await self.calls.resume(chat_id)
+        except (NotInCallError, NoActiveGroupCall) as exc:
+            raise RuntimeError("No active voice chat playback to resume.") from exc
 
     async def leave(self, chat_id: int):
         try:
             await self.calls.leave_call(chat_id)
+        except (NotInCallError, NoActiveGroupCall):
+            pass
         except Exception as exc:
             log.warning("Music VC leave failed for %s: %s", chat_id, exc)
 
     def release_chat(self, chat_id: int) -> None:
-        """Drop per-chat join lock once a chat is no longer active."""
-        lock = self._join_locks.get(int(chat_id))
+        """Drop per-chat join lock and debounce marker once a chat is idle."""
+        cid = int(chat_id)
+        self._last_stream_end.pop(cid, None)
+        lock = self._join_locks.get(cid)
         if lock is not None and not lock.locked():
-            self._join_locks.pop(int(chat_id), None)
+            self._join_locks.pop(cid, None)
 
     def _register_unified_handler(self):
         if self._handlers_registered:
@@ -290,21 +389,34 @@ class VoiceChat:
 
         # Mirror VishalMusic's ChatUpdate handling so kicked/left/closed VC
         # states do not leak PlayerState, tracker tasks, or temp files forever.
+        # Guard LEFT_CALL via getattr because py-tgcalls 2.2.0 does not define it.
         critical_flags = (
             ChatUpdate.Status.KICKED
             | ChatUpdate.Status.LEFT_GROUP
             | ChatUpdate.Status.CLOSED_VOICE_CHAT
             | ChatUpdate.Status.DISCARDED_CALL
             | ChatUpdate.Status.BUSY_CALL
-            | ChatUpdate.Status.LEFT_CALL
         )
+        left_call_flag = getattr(ChatUpdate.Status, "LEFT_CALL", None)
+        if left_call_flag is not None:
+            critical_flags |= left_call_flag
 
         @self.calls.on_update()
         async def _on_update(_, update):
             try:
                 if isinstance(update, StreamEnded):
-                    if self.on_ended:
-                        await self.on_ended(update.chat_id)
+                    if not self.on_ended:
+                        return
+                    cid = int(update.chat_id)
+                    now = time.monotonic()
+                    last_end = self._last_stream_end.get(cid, 0.0)
+                    # PyTgCalls can emit AUDIO and VIDEO StreamEnded back-to-back
+                    # for the same track; debounce prevents double-skipping.
+                    if (now - last_end) < STREAM_END_DEBOUNCE_SECONDS:
+                        log.debug("Ignoring duplicate StreamEnded in chat %s", cid)
+                        return
+                    self._last_stream_end[cid] = now
+                    await self.on_ended(update.chat_id)
                 elif isinstance(update, ChatUpdate):
                     if (update.status & critical_flags) and self.on_chat_update:
                         await self.on_chat_update(update.chat_id, update.status)
@@ -336,6 +448,7 @@ class VoiceChat:
             pass
 
         self._join_locks.clear()
+        self._last_stream_end.clear()
         self.started = False
         self._dialogs_warmed = False
 
