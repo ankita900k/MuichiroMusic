@@ -58,7 +58,7 @@ def _source_key(track) -> str:
     if isrc:
         return f"isrc:{isrc}"
     source = (getattr(track, "source_url", None) or getattr(track, "query", "")).strip()
-    provider = (getattr(track, "provider", None) or "hep_media").strip()
+    provider = (getattr(track, "provider", None) or "annie").strip()
     return f"{provider}:{source}"
 
 MAX_FAVORITES_PER_USER = 10

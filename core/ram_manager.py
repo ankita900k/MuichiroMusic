@@ -37,26 +37,30 @@ def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
 
 # Tuning defaults tailored for Render's 512 MB free-tier container.
 RAM_LIMIT_MB = _env_int("RAM_LIMIT_MB", 512, 128)
-RAM_WARN_MB = _env_int("RAM_WARN_MB", 360, 64)
-RAM_CRITICAL_MB = _env_int("RAM_CRITICAL_MB", 435, 96)
+RAM_SOFT_TRIM_MB = _env_int("RAM_SOFT_TRIM_MB", 300, 64)
+RAM_PRELOAD_SKIP_MB = _env_int("RAM_PRELOAD_SKIP_MB", 310, 64)
+RAM_WARN_MB = _env_int("RAM_WARN_MB", 340, 64)
+RAM_CRITICAL_MB = _env_int("RAM_CRITICAL_MB", 420, 96)
 
-MAX_CONCURRENT_DOWNLOADS = _env_int("MAX_CONCURRENT_DOWNLOADS", 2, 1)
-CHUNK_SIZE = _env_int("CHUNK_SIZE", 256 * 1024, 32 * 1024)
+MAX_CONCURRENT_DOWNLOADS = _env_int("MAX_CONCURRENT_DOWNLOADS", 1, 1)
+MAX_CONCURRENT_MEDIA_OPS = _env_int("MAX_CONCURRENT_MEDIA_OPS", 1, 1)
+CHUNK_SIZE = _env_int("CHUNK_SIZE", 128 * 1024, 32 * 1024)
 MAX_DOWNLOAD_BYTES = _env_int("MAX_DOWNLOAD_MB", 80, 5) * 1024 * 1024
 MAX_THUMBNAIL_BYTES = _env_int("MAX_THUMBNAIL_MB", 2, 1) * 1024 * 1024
 
 YTDLP_TIMEOUT = _env_int("YTDLP_TIMEOUT", 25, 5)
 YOUTUBE_META_TTL = _env_int("YOUTUBE_META_TTL", 600, 30)
-YOUTUBE_META_MAX = _env_int("YOUTUBE_META_MAX", 256, 16)
+YOUTUBE_META_MAX = _env_int("YOUTUBE_META_MAX", 192, 16)
 
-GC_INTERVAL_SECONDS = _env_int("GC_INTERVAL_SECONDS", 300, 30)
-TEMP_FILE_MAX_AGE_SECONDS = _env_int("TEMP_FILE_MAX_AGE_SECONDS", 1800, 60)
+GC_INTERVAL_SECONDS = _env_int("GC_INTERVAL_SECONDS", 120, 30)
+WATCHDOG_PRESSURE_INTERVAL = _env_int("WATCHDOG_PRESSURE_INTERVAL", 45, 15)
+TRIM_DEBOUNCE_SECONDS = _env_float("TRIM_DEBOUNCE_SECONDS", 10.0, 1.0)
+TEMP_FILE_MAX_AGE_SECONDS = _env_int("TEMP_FILE_MAX_AGE_SECONDS", 1200, 60)
 
 FFMPEG_THREADS = _env_int("FFMPEG_THREADS", 1, 1)
 FFMPEG_VIDEO_TIMEOUT = _env_int("FFMPEG_VIDEO_TIMEOUT", 300, 30)
 
 TEMP_PREFIXES = (
-    "muichiro_hep_",
     "muichiro_music_",
     "muichiro_video_",
     "muichiro_vc_video_",
@@ -66,6 +70,10 @@ TEMP_PREFIXES = (
 )
 
 DOWNLOAD_SEM = asyncio.Semaphore(MAX_CONCURRENT_DOWNLOADS)
+MEDIA_SEM = asyncio.Semaphore(MAX_CONCURRENT_MEDIA_OPS)
+
+_last_trim_monotonic: float = 0.0
+_gc_configured = False
 
 _libc: Any = None
 _libc_checked = False
@@ -158,15 +166,94 @@ def get_memory_snapshot() -> dict[str, Any]:
     return {
         "rss_mb": rss_mb,
         "limit_mb": RAM_LIMIT_MB,
+        "soft_trim_mb": RAM_SOFT_TRIM_MB,
+        "preload_skip_mb": RAM_PRELOAD_SKIP_MB,
         "warn_mb": RAM_WARN_MB,
         "critical_mb": RAM_CRITICAL_MB,
         "percent": percent,
         "status": status,
         "max_concurrent_downloads": MAX_CONCURRENT_DOWNLOADS,
+        "max_concurrent_media_ops": MAX_CONCURRENT_MEDIA_OPS,
         "temp_files": temp_files,
         "temp_mb": temp_mb,
         "gc_counts": gc.get_count(),
     }
+
+
+def configure_gc_for_low_ram() -> None:
+    """Tune CPython GC thresholds once at startup for 512 MB containers."""
+    global _gc_configured
+    if _gc_configured:
+        return
+    _gc_configured = True
+    try:
+        # Collect cyclic garbage earlier than defaults (700, 10, 10).
+        gc.set_threshold(500, 8, 8)
+    except Exception:
+        pass
+
+
+def should_skip_preload() -> bool:
+    """Return True when RSS is high enough that background preloading risks OOM."""
+    rss_mb = get_memory_mb()
+    return rss_mb > 0 and rss_mb >= RAM_PRELOAD_SKIP_MB
+
+
+def ensure_headroom(
+    context: str = "media",
+    clear_caches_cb: Callable[[], None] | None = None,
+) -> dict[str, Any] | None:
+    """Pre-flight reactive guard: trim RAM before heavy music/FFmpeg/Pillow spikes."""
+    global _last_trim_monotonic
+    rss_mb = get_memory_mb()
+    if rss_mb <= 0 or rss_mb < RAM_SOFT_TRIM_MB:
+        return None
+    now = time.monotonic()
+    if (now - _last_trim_monotonic) < TRIM_DEBOUNCE_SECONDS and rss_mb < RAM_CRITICAL_MB:
+        return None
+    _last_trim_monotonic = now
+    aggressive = rss_mb >= RAM_WARN_MB
+    return trim_memory(
+        reason=f"preflight:{context}",
+        aggressive=aggressive,
+        clear_caches_cb=clear_caches_cb,
+    )
+
+
+async def ensure_headroom_async(
+    context: str = "media",
+    clear_caches_cb: Callable[[], None] | None = None,
+) -> dict[str, Any] | None:
+    """Non-blocking wrapper for pre-flight RAM guard inside async music handlers."""
+    rss_mb = get_memory_mb()
+    if rss_mb <= 0 or rss_mb < RAM_SOFT_TRIM_MB:
+        return None
+    return await asyncio.to_thread(ensure_headroom, context, clear_caches_cb)
+
+
+def release_after_media(
+    context: str = "media",
+    clear_caches_cb: Callable[[], None] | None = None,
+) -> None:
+    """Lightweight post-operation reclamation right after heavy media work."""
+    global _last_trim_monotonic
+    try:
+        gc.collect(0)
+        rss_mb = get_memory_mb()
+        now = time.monotonic()
+        if rss_mb >= RAM_SOFT_TRIM_MB and (
+            rss_mb >= RAM_CRITICAL_MB or (now - _last_trim_monotonic) >= TRIM_DEBOUNCE_SECONDS
+        ):
+            _last_trim_monotonic = now
+            trim_memory(
+                reason=f"post:{context}",
+                aggressive=(rss_mb >= RAM_WARN_MB),
+                clear_caches_cb=clear_caches_cb,
+            )
+        else:
+            _malloc_trim()
+    except Exception:
+        pass
 
 
 def _active_media_paths(extra_protected: Iterable[str] | None = None) -> set[str]:
@@ -293,10 +380,18 @@ def trim_memory(
             pass
 
     idle_evicted = 0
+    autoplay_evicted = 0
     try:
         from music.manager import player_manager
 
         idle_evicted = player_manager.cleanup_idle_chats()
+        try:
+            from music.autoplay import evict_inactive_chats
+
+            active_ids = {int(cid) for cid in player_manager.active_chats()}
+            autoplay_evicted = evict_inactive_chats(active_ids)
+        except Exception:
+            pass
     except Exception:
         pass
 
@@ -310,15 +405,16 @@ def trim_memory(
     trimmed = _malloc_trim()
     after_mb = get_memory_mb()
 
-    if aggressive or temp_result["removed_files"] > 0 or idle_evicted > 0:
+    if aggressive or temp_result["removed_files"] > 0 or idle_evicted > 0 or autoplay_evicted > 0:
         log.info(
-            "RAM trim (%s): %.1f -> %.1f MB | gc=%d | glibc_trim=%s | idle_evicted=%d | temp_removed=%d (%.2f MB)",
+            "RAM trim (%s): %.1f -> %.1f MB | gc=%d | glibc_trim=%s | idle_evicted=%d | ap_evicted=%d | temp_removed=%d (%.2f MB)",
             reason,
             before_mb,
             after_mb,
             collected,
             trimmed,
             idle_evicted,
+            autoplay_evicted,
             temp_result["removed_files"],
             temp_result["freed_mb"],
         )
@@ -330,6 +426,7 @@ def trim_memory(
         "gc_collected": collected,
         "glibc_trimmed": trimmed,
         "idle_evicted": idle_evicted,
+        "autoplay_evicted": autoplay_evicted,
         **temp_result,
     }
 
@@ -338,19 +435,23 @@ async def memory_watchdog_loop(
     interval_seconds: int | None = None,
     clear_caches_cb: Callable[[], None] | None = None,
 ) -> None:
-    """Periodic GC/temp cleanup and RSS watchdog tuned for Render free tier."""
-    interval = max(30, interval_seconds or GC_INTERVAL_SECONDS)
+    """Adaptive GC/temp cleanup and RSS watchdog tuned for Render free tier."""
+    base_interval = max(30, interval_seconds or GC_INTERVAL_SECONDS)
+    next_sleep = base_interval
     log.info(
-        "RAM watchdog started (interval=%ds, warn=%dMB, critical=%dMB, limit=%dMB, max_dl=%d)",
-        interval,
+        "RAM watchdog started (interval=%ds, pressure_interval=%ds, soft=%dMB, warn=%dMB, critical=%dMB, limit=%dMB, max_dl=%d, max_media=%d)",
+        base_interval,
+        WATCHDOG_PRESSURE_INTERVAL,
+        RAM_SOFT_TRIM_MB,
         RAM_WARN_MB,
         RAM_CRITICAL_MB,
         RAM_LIMIT_MB,
         MAX_CONCURRENT_DOWNLOADS,
+        MAX_CONCURRENT_MEDIA_OPS,
     )
     try:
         while True:
-            await asyncio.sleep(interval)
+            await asyncio.sleep(next_sleep)
             snap = get_memory_snapshot()
             rss_mb = snap["rss_mb"]
             aggressive = rss_mb >= RAM_WARN_MB
@@ -359,6 +460,12 @@ async def memory_watchdog_loop(
                 "pressure" if aggressive else "scheduled",
                 aggressive,
                 clear_caches_cb,
+            )
+            # Wake up sooner whenever RSS stays elevated.
+            next_sleep = (
+                WATCHDOG_PRESSURE_INTERVAL
+                if result["after_mb"] >= RAM_SOFT_TRIM_MB
+                else base_interval
             )
             if result["after_mb"] >= RAM_CRITICAL_MB:
                 log.warning(

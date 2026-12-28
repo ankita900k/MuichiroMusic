@@ -61,7 +61,7 @@ def _overview():
     for x in music:
         m=x.get('message','').lower()
         if any(k in m for k in ('queue','favourite','favorite','playfav')): cats['queue / favourites']+=1
-        elif any(k in m for k in ('api','download','hep','http','stream')): cats['API / downloads']+=1
+        elif any(k in m for k in ('api','download','annie','http','stream')): cats['API / downloads']+=1
         elif any(k in m for k in ('play','track','audio','voice')): cats['playback']+=1
         else: cats['other']+=1
         if any(k in m for k in ('failed','failure','exception','error','rejected')):
@@ -74,7 +74,7 @@ def _overview():
         audit=[dict(r) for r in c.execute('SELECT time,actor,action,detail FROM owner_audit ORDER BY id DESC LIMIT 100')]
         integrity=c.execute('PRAGMA integrity_check').fetchone()[0]
         recent=c.execute("SELECT substr(time,1,13) AS bucket,COUNT(*) AS n FROM monitor_events GROUP BY bucket ORDER BY bucket DESC LIMIT 12").fetchall()
-    env_checks=[('Telegram bot token',bool(os.getenv('BOT_TOKEN') or os.getenv('TELEGRAM_BOT_TOKEN'))),('API_ID configured',bool(os.getenv('API_ID'))),('API_HASH configured',bool(os.getenv('API_HASH'))),('Voice session configured',bool(os.getenv('SESSION_STRING'))),('Music API key configured',bool(os.getenv('HEP_MUSIC_API_KEY')))]
+    env_checks=[('Telegram bot token',bool(os.getenv('BOT_TOKEN') or os.getenv('TELEGRAM_BOT_TOKEN'))),('API_ID configured',bool(os.getenv('API_ID'))),('API_HASH configured',bool(os.getenv('API_HASH'))),('Voice session configured',bool(os.getenv('SESSION_STRING'))),('Annie Music API key',bool(os.getenv('ANNIE_API_KEY'))),('Groq AI API key',bool(os.getenv('GROQ_API_KEY')))]
     checks=[{'name':'SQLite database','ok':db.exists(),'detail':str(db) if db.exists() else 'Database file not found'}, {'name':'SQLite integrity','ok':integrity=='ok','detail':integrity}, {'name':'Monitoring history','ok':event_count>0,'detail':f'{event_count} stored events'}, {'name':'Persistent storage hint','ok':str(db).startswith('/var/data/'),'detail':'Persistent disk path detected' if str(db).startswith('/var/data/') else 'Local path; Render redeploy may reset this file'}]
     checks += [{'name':name,'ok':ok,'detail':'Configured' if ok else 'Not detected (verify variable name if this is expected)'} for name,ok in env_checks]
     score=round(sum(1 for x in checks if x['ok'])*100/max(1,len(checks)))

@@ -17,9 +17,9 @@ from pytgcalls.types import ChatUpdate
 
 from . import runtime
 from .downloader import (
-    HepMusicError,
     _get_http_session,
     cleanup_media,
+    clear_metadata_cache,
     download_audio,
     normalize_song_query,
     resolve,
@@ -33,7 +33,8 @@ from .ui import player_keyboard
 from .artwork import make_music_card
 from .provider_settings import get_music_provider, set_music_provider
 from . import autoplay as music_autoplay
-from core.ram_manager import MAX_THUMBNAIL_BYTES
+from core import ram_manager
+from core.ram_manager import MAX_THUMBNAIL_BYTES, MEDIA_SEM
 from core.ui_polish import react_random
 import core.monitoring as monitoring
 
@@ -119,19 +120,8 @@ def _friendly_music_error(exc: BaseException, action: str) -> str:
             wait = f" Retry after {exc.retry_after} seconds." if exc.retry_after else " Please try again shortly."
             return "⏳ <b>Annie API rate limit reached.</b>" + wait
         return "⚠️ <b>Annie API request failed.</b> Please try again later."
-    if isinstance(exc, HepMusicError):
-        status = getattr(exc, "status_code", 0)
-        if "hep_music_api_key is not configured" in detail:
-            return f"⚙️ <b>Muichiro music API isn't configured.</b>\nPlease inform the owner {_OWNER_LINK}."
-        if status == 401:
-            return f"🔑 <b>Hep.gg rejected Muichiro's API key.</b>\nPlease inform the owner {_OWNER_LINK}."
-        if status == 404:
-            return "🔎 <b>Hep.gg couldn't find this track.</b>\nTry another song or a supported public media link."
-        if status == 422:
-            return "🚫 <b>Hep.gg couldn't fetch this media.</b>\nIt may be unavailable or restricted. Please try another track."
-        if status == 400:
-            return "🔗 <b>Hep.gg couldn't use this link.</b>\nTry a supported public video/audio link or search by song name."
-        return f"⚠️ <b>Playback failed on Hep.gg.</b>\nPlease try again later or inform the owner {_OWNER_LINK}."
+    if "annie_api_key is not configured" in detail:
+        return f"⚙️ <b>Annie Music API isn't configured.</b>\nPlease inform the owner {_OWNER_LINK}."
     if "sign in to confirm you're not a bot" in detail or "confirm you're not a bot" in detail:
         return "⚠️ <b>The music source rejected this request.</b>\nTry a supported public link or another track."
     if "unsupported url" in detail:
@@ -327,13 +317,17 @@ async def _send_now_playing(bot, chat_id, state, replace_message=None, reuse_car
             os.close(fd)
             with open(thumb_path, "wb") as output:
                 output.write(thumb.getvalue())
-        card_path = await asyncio.to_thread(
-            make_music_card,
-            state.current.title if state.current else "Unknown Track",
-            state.current.artist if state.current else "Unknown Artist",
-            state.current.duration if state.current else None,
-            thumb_path,
-        )
+            thumb.close()
+            thumb = None
+        await ram_manager.ensure_headroom_async("music_card", clear_caches_cb=clear_metadata_cache)
+        async with MEDIA_SEM:
+            card_path = await asyncio.to_thread(
+                make_music_card,
+                state.current.title if state.current else "Unknown Track",
+                state.current.artist if state.current else "Unknown Artist",
+                state.current.duration if state.current else None,
+                thumb_path,
+            )
         with open(card_path, "rb") as card:
             if replace_message:
                 try:
@@ -400,12 +394,15 @@ async def _send_now_playing(bot, chat_id, state, replace_message=None, reuse_car
             log.debug("Fallback text player message also failed for %s", chat_id, exc_info=True)
             return None
     finally:
+        if thumb is not None:
+            thumb.close()
         for path in (thumb_path, card_path):
             if path:
                 try:
                     os.remove(path)
                 except OSError:
                     pass
+        ram_manager.release_after_media("music_card", clear_caches_cb=clear_metadata_cache)
 
 
 async def musicconnection_command(update, context):
@@ -416,30 +413,33 @@ async def musicconnection_command(update, context):
     if not user or user.id != OWNER_ID:
         await message.reply_text("🔒 Only the bot owner can change the global music connection.")
         return
-    if not context.args or context.args[0].lower() not in {"annie", "hep"}:
+    if not context.args or context.args[0].lower() != "annie":
         current = get_music_provider()
+        key_ok = "✅ Configured" if os.getenv("ANNIE_API_KEY", "").strip() else "❌ Missing"
+        groq_ok = "✅ Configured" if music_autoplay.is_groq_configured() else "⚠️ Missing (YouTube fallback)"
         await message.reply_text(
             "🎧 <b>Global Music Connection</b>\n\n"
-            f"Current source: <b>{current.upper()}</b>\n\n"
-            "Use <code>/musicconnection annie</code> or <code>/musicconnection hep</code>.",
+            f"Current source: <b>{current.upper()}</b>\n"
+            f"• Annie API Key: {key_ok}\n"
+            f"• Groq AI AutoPlay: {groq_ok}\n\n"
+            "Use <code>/musicconnection annie</code> to confirm Annie as the global source.",
             parse_mode=ParseMode.HTML,
         )
         return
-    provider = context.args[0].lower()
-    if provider == "annie" and not os.getenv("ANNIE_API_KEY", "").strip():
+    if not os.getenv("ANNIE_API_KEY", "").strip():
         await message.reply_text(
-            "⚙️ ANNIE_API_KEY is missing. Add it to your environment variables before switching to Annie."
+            "⚙️ ANNIE_API_KEY is missing. Add it to your environment variables before enabling Annie."
         )
         return
     try:
-        set_music_provider(provider)
+        set_music_provider("annie")
     except Exception:
         log.exception("Could not save global music provider")
         await message.reply_text("❌ I couldn't save the global music source. Check the database connection.")
         return
     await message.reply_text(
-        f"✅ Global music source changed to <b>{provider.upper()}</b>.\n"
-        "New music requests across all chats will use this provider. Already queued tracks keep their original source.",
+        "✅ Global music source is set to <b>ANNIE</b>.\n"
+        "New music requests across all chats will use Annie with Groq AI AutoPlay suggestions.",
         parse_mode=ParseMode.HTML,
     )
 
@@ -492,7 +492,7 @@ async def _make_track(update: Update, query: str) -> Track:
         source_stream_url=info.get("stream_url"),
         video_id=info.get("id"),
         media_path=info.get("media_path"),
-        provider=info.get("provider") or "hep_library",
+        provider=info.get("provider") or "annie",
         isrc=info.get("isrc"),
         album=info.get("album"),
         media_type="audio",
@@ -528,6 +528,7 @@ async def _prepare_track(track: Track):
         "thumbnail": track.thumbnail,
     }
     if track.media_type == "video":
+        await ram_manager.ensure_headroom_async("vc_video", clear_caches_cb=clear_metadata_cache)
         downloaded_video = await annie.prepare_video(track.source_url or track.query)
         try:
             track.media_path = await runtime.voice.prepare_video_for_vc(downloaded_video)
@@ -535,8 +536,11 @@ async def _prepare_track(track: Track):
             cleanup_media(downloaded_video)
             raise
         cleanup_media(downloaded_video)
+        ram_manager.release_after_media("vc_video", clear_caches_cb=clear_metadata_cache)
     else:
+        await ram_manager.ensure_headroom_async("vc_audio", clear_caches_cb=clear_metadata_cache)
         track.media_path = await download_audio(info)
+        ram_manager.release_after_media("vc_audio", clear_caches_cb=clear_metadata_cache)
     track.title = info.get("title") or track.title
     track.artist = info.get("artist") or track.artist
     track.duration = info.get("duration") or track.duration
@@ -677,6 +681,9 @@ def _schedule_preload(chat_id: int):
     state = player_manager.get(chat_id)
     if not state.queue:
         return
+    if ram_manager.should_skip_preload():
+        log.info("Skipping preload for chat %s due to elevated RAM usage", chat_id)
+        return
     existing = state.preload_task
     if existing and not existing.done():
         return
@@ -688,7 +695,7 @@ async def _send_audio(update, track: Track):
     path = None
     try:
         path = await _prepare_track(track)
-        # Hep.gg search results may omit duration; probe the actual media for Telegram metadata.
+        # Probe the actual media duration for Telegram metadata if missing.
         if not track.duration and path:
             try:
                 import subprocess
@@ -733,6 +740,7 @@ async def _send_audio(update, track: Track):
     finally:
         cleanup_media(path)
         track.media_path = None
+        ram_manager.release_after_media("send_audio", clear_caches_cb=clear_metadata_cache)
 
 
 async def _resolve_autoplay_track(chat_id: int, old: Track | None) -> Track | None:
@@ -750,35 +758,14 @@ async def _resolve_autoplay_track(chat_id: int, old: Track | None) -> Track | No
         if not candidate:
             return None
 
-        cand_isrc = candidate.get("isrc") if candidate.get("source") == "musicapi" else None
+        cand_source = candidate.get("source", "youtube")
         cand_title = (candidate.get("title") or "").strip()
         cand_artist = (candidate.get("artist") or "").strip()
-        active_provider = get_music_provider()
-
-        # If MusicAPI returned an ISRC and Hep.gg is active, construct a direct
-        # library Track so we avoid a flaky text search.
-        if cand_isrc and active_provider != "annie":
-            next_track = Track(
-                query=cand_title or cand_isrc,
-                title=cand_title or cand_isrc,
-                requested_by=0,
-                requested_name="✨ AutoPlay",
-                source_url=f"hep-library://{cand_isrc}",
-                artist=cand_artist or "Unknown Artist",
-                video_id=cand_isrc,
-                provider="hep_library",
-                isrc=cand_isrc,
-                media_type="audio",
-            )
-            monitoring.music_event(
-                f"AUTOPLAY SELECTED (MusicAPI/ISRC) · chat_id={chat_id} · title={next_track.title!r} · isrc={cand_isrc}"
-            )
-            return next_track
 
         search_target = candidate.get("url") or (
             normalize_song_query(f"{cand_title} {cand_artist}".strip(), "official")
             if cand_title
-            else (cand_isrc or "")
+            else ""
         )
         if not search_target:
             return None
@@ -796,13 +783,13 @@ async def _resolve_autoplay_track(chat_id: int, old: Track | None) -> Track | No
             source_stream_url=info.get("stream_url"),
             video_id=info.get("id") or candidate.get("id"),
             media_path=info.get("media_path"),
-            provider=info.get("provider") or "hep_library",
-            isrc=info.get("isrc") or cand_isrc,
+            provider="annie",
+            isrc=info.get("isrc") or candidate.get("isrc"),
             album=info.get("album"),
             media_type="audio",
         )
         monitoring.music_event(
-            f"AUTOPLAY SELECTED · chat_id={chat_id} · source={candidate.get('source', 'youtube')} · title={next_track.title!r}"
+            f"AUTOPLAY SELECTED · chat_id={chat_id} · source={cand_source} · title={next_track.title!r}"
         )
         return next_track
     except Exception as exc:
@@ -826,6 +813,7 @@ async def _cleanup_idle_vc(chat_id: int, state, old_path: str | None = None) -> 
     _join_lock = _assistant_join_locks.get(int(chat_id))
     if _join_lock is not None and not _join_lock.locked():
         _assistant_join_locks.pop(int(chat_id), None)
+    ram_manager.release_after_media("cleanup_idle_vc", clear_caches_cb=clear_metadata_cache)
 
 
 async def _advance(chat_id: int, bot, skipped: bool = False):
@@ -982,6 +970,7 @@ async def _stop(chat_id: int, bot):
         _join_lock = _assistant_join_locks.get(int(chat_id))
         if _join_lock is not None and not _join_lock.locked():
             _assistant_join_locks.pop(int(chat_id), None)
+        ram_manager.release_after_media("stop_vc", clear_caches_cb=clear_metadata_cache)
 
 
 def _queue_text(state):
@@ -1214,7 +1203,12 @@ async def playfav_command(update, context):
     tracks = []
     for item in selected:
         source_url = item.get("source_url") or ""
-        provider = item.get("provider") or ("hep_library" if item.get("isrc") else "hep_media")
+        if source_url.startswith("hep-library://"):
+            # Backward compatibility for favourites saved before Hep was removed.
+            fallback_query = " ".join(
+                part for part in (item.get("title") or "", item.get("artist") or "") if part and part != "Unknown Artist"
+            ).strip()
+            source_url = fallback_query or (item.get("title") or "")
         tracks.append(Track(
             query=item.get("title") or source_url,
             title=item.get("title") or "Unknown Track",
@@ -1224,7 +1218,7 @@ async def playfav_command(update, context):
             artist=item.get("artist") or "Unknown Artist",
             thumbnail=item.get("thumbnail"),
             duration=item.get("duration"),
-            provider=provider,
+            provider="annie",
             isrc=item.get("isrc"),
             album=item.get("album"),
         ))

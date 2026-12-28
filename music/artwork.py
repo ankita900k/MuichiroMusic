@@ -76,8 +76,14 @@ def make_music_card(title: str, artist: str, duration: int | None, thumbnail_pat
     # Place the actual track thumbnail inside the glowing Muichiro frame.
     frame = (84, 150, 672, 730)
     try:
+        target_size = (frame[2] - frame[0], frame[3] - frame[1])
         if thumbnail_path and os.path.isfile(thumbnail_path):
             with Image.open(thumbnail_path) as raw_cover:
+                # Decode JPEGs closer to frame size to avoid large temporary bitmaps.
+                try:
+                    raw_cover.draft("RGB", (target_size[0] * 2, target_size[1] * 2))
+                except Exception:
+                    pass
                 cover = raw_cover.convert("RGB")
         else:
             # Annie's published docs do not promise a thumbnail field; use Muichiro
@@ -87,14 +93,15 @@ def make_music_card(title: str, artist: str, duration: int | None, thumbnail_pat
         side = min(cover.size)
         left = (cover.width - side) // 2
         top = (cover.height - side) // 2
-        cover = cover.crop((left, top, left + side, top + side)).resize(
-            (frame[2] - frame[0], frame[3] - frame[1]), Image.Resampling.LANCZOS
-        )
-        mask = Image.new("L", cover.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, cover.width - 1, cover.height - 1), radius=55, fill=255)
-        base.paste(cover, (frame[0], frame[1]), mask)
-        mask.close()
+        cropped = cover.crop((left, top, left + side, top + side))
         cover.close()
+        resized = cropped.resize(target_size, Image.Resampling.LANCZOS)
+        cropped.close()
+        mask = Image.new("L", resized.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, resized.width - 1, resized.height - 1), radius=55, fill=255)
+        base.paste(resized, (frame[0], frame[1]), mask)
+        mask.close()
+        resized.close()
     except Exception:
         pass
 

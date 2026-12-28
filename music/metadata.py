@@ -1,4 +1,4 @@
-"""Compatibility metadata API backed by the Hep.gg Music API."""
+"""Compatibility metadata API backed by Annie / YouTube metadata."""
 from .downloader import resolve
 
 __all__ = ["resolve"]

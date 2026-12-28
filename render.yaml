@@ -15,15 +15,23 @@ services:
       - key: RAM_LIMIT_MB
         value: "512"
       - key: RAM_WARN_MB
-        value: "360"
+        value: "340"
+      - key: RAM_SOFT_TRIM_MB
+        value: "300"
+      - key: RAM_PRELOAD_SKIP_MB
+        value: "310"
       - key: RAM_CRITICAL_MB
-        value: "435"
+        value: "420"
       - key: MAX_CONCURRENT_DOWNLOADS
-        value: "2"
+        value: "1"
+      - key: MAX_CONCURRENT_MEDIA_OPS
+        value: "1"
       - key: MAX_DOWNLOAD_MB
         value: "80"
       - key: GC_INTERVAL_SECONDS
-        value: "300"
+        value: "120"
+      - key: WATCHDOG_PRESSURE_INTERVAL
+        value: "45"
       - key: FFMPEG_THREADS
         value: "1"
       - key: MUSIC_TRACKER_INTERVAL
@@ -40,6 +48,8 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: GROQ_AUTOPLAY_MODEL
+        value: "openai/gpt-oss-120b"
       - key: NEON_DATABASE_URL
         sync: false
       - key: DATABASE_URL
@@ -57,8 +67,6 @@ services:
       - key: WEBHOOK_SECRET
         sync: false
       - key: ANNIE_API_KEY
-        sync: false
-      - key: HEP_MUSIC_API_KEY
         sync: false
       - key: YOUTUBE_API_KEY
         sync: false

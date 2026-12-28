@@ -24,7 +24,13 @@ except Exception:  # pragma: no cover - optional internal import
     class TelegramServerError(Exception):
         pass
 
-from core.ram_manager import FFMPEG_THREADS, FFMPEG_VIDEO_TIMEOUT
+from core.ram_manager import (
+    FFMPEG_THREADS,
+    FFMPEG_VIDEO_TIMEOUT,
+    MEDIA_SEM,
+    ensure_headroom_async,
+    release_after_media,
+)
 
 log = logging.getLogger(__name__)
 
@@ -300,6 +306,7 @@ class VoiceChat:
         if not path or not os.path.isfile(path):
             raise ValueError("Prepared video file is missing")
 
+        await ensure_headroom_async("vc_video_transcode")
         fd, output = tempfile.mkstemp(prefix="muichiro_vc_video_", suffix=".mp4")
         os.close(fd)
         command = [
@@ -313,34 +320,37 @@ class VoiceChat:
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
             "-profile:v", "baseline", "-level", "3.0", "-pix_fmt", "yuv420p",
             "-r", "25", "-c:a", "aac", "-b:a", "96k", "-ar", "48000", "-ac", "2",
-            "-max_muxing_queue_size", "512", "-avoid_negative_ts", "make_zero",
+            "-max_muxing_queue_size", "256", "-avoid_negative_ts", "make_zero",
             "-movflags", "+faststart", output,
         ]
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *command,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            try:
-                _, stderr = await asyncio.wait_for(
-                    proc.communicate(),
-                    timeout=FFMPEG_VIDEO_TIMEOUT,
+            async with MEDIA_SEM:
+                proc = await asyncio.create_subprocess_exec(
+                    *command,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
                 )
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.communicate()
-                raise RuntimeError("Video preparation timed out")
-            if proc.returncode != 0 or not os.path.isfile(output) or os.path.getsize(output) < 1024:
-                detail = stderr.decode(errors="ignore").strip() if stderr else ""
-                raise RuntimeError(detail or "FFmpeg could not prepare this video for VC")
-            return output
+                try:
+                    _, stderr = await asyncio.wait_for(
+                        proc.communicate(),
+                        timeout=FFMPEG_VIDEO_TIMEOUT,
+                    )
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.communicate()
+                    raise RuntimeError("Video preparation timed out")
+                if proc.returncode != 0 or not os.path.isfile(output) or os.path.getsize(output) < 1024:
+                    detail = stderr.decode(errors="ignore").strip() if stderr else ""
+                    raise RuntimeError(detail or "FFmpeg could not prepare this video for VC")
+                return output
         except Exception:
             try:
                 os.remove(output)
             except OSError:
                 pass
             raise
+        finally:
+            release_after_media("vc_video_transcode")
 
     async def play_video(self, chat_id: int, path: str):
         """Cast a normalized MP4 with a 480p video profile into a group call."""

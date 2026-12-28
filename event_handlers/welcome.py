@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from html import escape
@@ -126,7 +127,7 @@ def _render_welcome_text(
     first = escape((getattr(user, "first_name", None) or "").strip() or "Member")
     last = escape((getattr(user, "last_name", None) or "").strip())
     full_name = escape((getattr(user, "full_name", None) or "").strip() or "Member")
-    raw_username = getattr(user, "username", None)
+    raw_username = (getattr(user, "username", None) or "").strip().lstrip("@")
     username = f"@{escape(raw_username)}" if raw_username else mention
     username_display = (
         f"@{escape(raw_username)}" if raw_username else "<i>Not set</i>"
@@ -159,14 +160,25 @@ def _render_welcome_text(
 def _welcome_buttons(me_username: str | None, user) -> InlineKeyboardMarkup:
     """Build polished welcome action buttons."""
     row: list[InlineKeyboardButton] = []
-    if user and getattr(user, "username", None):
-        row.append(
-            InlineKeyboardButton(
-                "👤 View Profile",
-                url=f"tg://openmessage?user_id={user.userid}",
-                style="primary",
+    if user:
+        raw_username = (getattr(user, "username", None) or "").strip().lstrip("@")
+        user_id = getattr(user, "id", None)
+        if raw_username:
+            row.append(
+                InlineKeyboardButton(
+                    "👤 View Profile",
+                    url=f"https://t.me/{raw_username}",
+                    style="primary",
+                )
             )
-        )
+        elif user_id:
+            row.append(
+                InlineKeyboardButton(
+                    "👤 View Profile",
+                    url=f"tg://openmessage?user_id={user_id}",
+                    style="primary",
+                )
+            )
     if me_username:
         row.append(
             InlineKeyboardButton(
@@ -371,7 +383,8 @@ async def _send_welcome_preview(
     # 3) Default Muichiro artwork + default welcome text
     card_path = None
     try:
-        card_path = make_welcome_card(
+        card_path = await asyncio.to_thread(
+            make_welcome_card,
             getattr(user, "full_name", "Member") if user else "Member",
             getattr(user, "username", None) if user else None,
             getattr(user, "id", 0) if user else 0,
@@ -758,7 +771,8 @@ async def welcome_new_members(
         if not settings["is_custom"]:
             card_path = None
             try:
-                card_path = make_welcome_card(
+                card_path = await asyncio.to_thread(
+                    make_welcome_card,
                     user.full_name,
                     user.username,
                     user.id,

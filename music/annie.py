@@ -5,7 +5,13 @@ from urllib.parse import quote
 
 import aiohttp
 
-from core.ram_manager import CHUNK_SIZE, DOWNLOAD_SEM, MAX_DOWNLOAD_BYTES
+from core.ram_manager import (
+    CHUNK_SIZE,
+    DOWNLOAD_SEM,
+    MAX_DOWNLOAD_BYTES,
+    ensure_headroom_async,
+    release_after_media,
+)
 
 
 class AnnieAPIError(RuntimeError):
@@ -78,91 +84,99 @@ class AnnieAPI:
             total=300, connect=15, sock_read=60
         )
 
+        await ensure_headroom_async("annie_audio")
         async with DOWNLOAD_SEM:
-            session = await self._get_session()
-            async with session.get(
-                url, allow_redirects=True, timeout=timeout
-            ) as response:
-                if response.status >= 400:
-                    raise AnnieAPIError(
-                        response.status, self._parse_retry_after(response)
-                    )
-                content_type = (
-                    response.headers.get("Content-Type") or ""
-                ).lower()
-
-                if "json" in content_type:
-                    payload = await response.json(content_type=None)
-                    self.last_metadata = payload if isinstance(payload, dict) else {}
-                    media_url = None
-                    if isinstance(payload, dict):
-                        for key in (
-                            "url",
-                            "download_url",
-                            "audio_url",
-                            "stream_url",
-                            "link",
-                        ):
-                            value = payload.get(key)
-                            if isinstance(value, str) and value.startswith(
-                                ("http://", "https://")
-                            ):
-                                media_url = value
-                                break
-
-                    if not media_url:
-                        raise RuntimeError(
-                            "Annie returned JSON without a playable audio URL"
+            try:
+                session = await self._get_session()
+                async with session.get(
+                    url, allow_redirects=True, timeout=timeout
+                ) as response:
+                    if response.status >= 400:
+                        raise AnnieAPIError(
+                            response.status, self._parse_retry_after(response)
                         )
+                    content_type = (
+                        response.headers.get("Content-Type") or ""
+                    ).lower()
 
-                    async with session.get(
-                        media_url, allow_redirects=True, timeout=timeout
-                    ) as media:
-                        if media.status >= 400:
-                            raise AnnieAPIError(
-                                media.status, self._parse_retry_after(media)
+                    if "json" in content_type:
+                        payload = await response.json(content_type=None)
+                        self.last_metadata = payload if isinstance(payload, dict) else {}
+                        media_url = None
+                        if isinstance(payload, dict):
+                            for key in (
+                                "url",
+                                "download_url",
+                                "audio_url",
+                                "stream_url",
+                                "link",
+                            ):
+                                value = payload.get(key)
+                                if isinstance(value, str) and value.startswith(
+                                    ("http://", "https://")
+                                ):
+                                    media_url = value
+                                    break
+
+                        if not media_url:
+                            raise RuntimeError(
+                                "Annie returned JSON without a playable audio URL"
                             )
-                        return await self._save_response(media)
 
-                self.last_metadata = {}
-                return await self._save_response(response)
+                        async with session.get(
+                            media_url, allow_redirects=True, timeout=timeout
+                        ) as media:
+                            if media.status >= 400:
+                                raise AnnieAPIError(
+                                    media.status, self._parse_retry_after(media)
+                                )
+                            return await self._save_response(media)
+
+                    self.last_metadata = {}
+                    return await self._save_response(response)
+            finally:
+                release_after_media("annie_audio")
 
     async def prepare_video(self, query: str):
         """Download a video file through Annie's video endpoint."""
         url = self._url(query, "video")
         timeout = aiohttp.ClientTimeout(total=600, connect=15, sock_read=90)
+        await ensure_headroom_async("annie_video")
         async with DOWNLOAD_SEM:
-            session = await self._get_session()
-            async with session.get(
-                url, allow_redirects=True, timeout=timeout
-            ) as response:
-                if response.status >= 400:
-                    raise AnnieAPIError(
-                        response.status, self._parse_retry_after(response)
-                    )
-                content_type = (response.headers.get("Content-Type") or "").lower()
-                if "json" in content_type:
-                    payload = await response.json(content_type=None)
-                    self.last_metadata = payload if isinstance(payload, dict) else {}
-                    media_url = None
-                    if isinstance(payload, dict):
-                        for key in ("url", "download_url", "video_url", "stream_url", "link"):
-                            value = payload.get(key)
-                            if isinstance(value, str) and value.startswith(("http://", "https://")):
-                                media_url = value
-                                break
-                    if not media_url:
-                        raise RuntimeError("Annie returned JSON without a playable video URL")
-                    async with session.get(
-                        media_url, allow_redirects=True, timeout=timeout
-                    ) as media:
-                        if media.status >= 400:
-                            raise AnnieAPIError(
-                                media.status, self._parse_retry_after(media)
-                            )
-                        return await self._save_video_response(media)
-                self.last_metadata = {}
-                return await self._save_video_response(response)
+            try:
+                session = await self._get_session()
+                async with session.get(
+                    url, allow_redirects=True, timeout=timeout
+                ) as response:
+                    if response.status >= 400:
+                        raise AnnieAPIError(
+                            response.status, self._parse_retry_after(response)
+                        )
+                    content_type = (response.headers.get("Content-Type") or "").lower()
+                    if "json" in content_type:
+                        payload = await response.json(content_type=None)
+                        self.last_metadata = payload if isinstance(payload, dict) else {}
+                        media_url = None
+                        if isinstance(payload, dict):
+                            for key in ("url", "download_url", "video_url", "stream_url", "link"):
+                                value = payload.get(key)
+                                if isinstance(value, str) and value.startswith(("http://", "https://")):
+                                    media_url = value
+                                    break
+                        if not media_url:
+                            raise RuntimeError("Annie returned JSON without a playable video URL")
+                        async with session.get(
+                            media_url, allow_redirects=True, timeout=timeout
+                        ) as media:
+                            if media.status >= 400:
+                                raise AnnieAPIError(
+                                    media.status, self._parse_retry_after(media)
+                                )
+                            return await self._save_video_response(media)
+                    self.last_metadata = {}
+                    return await self._save_video_response(response)
+            finally:
+                release_after_media("annie_video")
 
     async def _save_video_response(self, response):
         fd, path = tempfile.mkstemp(prefix="muichiro_video_", suffix=".mp4")

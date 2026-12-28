@@ -262,14 +262,19 @@ CREATE TABLE IF NOT EXISTS welcome_settings(
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS music_provider_settings(
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    provider TEXT NOT NULL DEFAULT 'hep',
+    provider TEXT NOT NULL DEFAULT 'annie',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )
 """)
 cursor.execute("""
 INSERT INTO music_provider_settings (id, provider)
-VALUES (1, 'hep')
+VALUES (1, 'annie')
 ON CONFLICT (id) DO NOTHING
+""")
+cursor.execute("""
+UPDATE music_provider_settings
+SET provider = 'annie', updated_at = CURRENT_TIMESTAMP
+WHERE id = 1 AND provider <> 'annie'
 """)
 
 cursor.execute("""

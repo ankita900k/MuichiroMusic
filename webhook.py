@@ -201,6 +201,9 @@ async def startup():
     monitoring.install_render_capture()
     monitoring.activity_event("Muichiro service startup beginning.")
 
+    # Tune CPython GC early for low-RAM containers (Render 512 MB free tier).
+    ram_manager.configure_gc_for_low_ram()
+
     # Sweep orphaned temp files from any previous crash/restart before booting.
     cleaned = ram_manager.cleanup_stale_temp_files(force_all=True)
     if cleaned["removed_files"]:

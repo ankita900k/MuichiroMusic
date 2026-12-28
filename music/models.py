@@ -15,7 +15,7 @@ class Track:
     media_path: Optional[str] = None
     source_stream_url: Optional[str] = None
     video_id: Optional[str] = None
-    provider: str = "hep_library"
+    provider: str = "annie"
     isrc: Optional[str] = None
     album: Optional[str] = None
     media_type: str = "audio"  # audio or video

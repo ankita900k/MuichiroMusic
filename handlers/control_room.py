@@ -109,8 +109,7 @@ def _build_panel_keyboard() -> InlineKeyboardMarkup:
     try:
         provider = get_music_provider().lower()
     except Exception:
-        provider = "hep"
-    next_provider = "annie" if provider == "hep" else "hep"
+        provider = "annie"
 
     return InlineKeyboardMarkup(
         [
@@ -121,8 +120,8 @@ def _build_panel_keyboard() -> InlineKeyboardMarkup:
             [
                 InlineKeyboardButton("🗂 ᴄʟᴇᴀɴ ᴛᴇᴍᴘ", callback_data="ctrl:clean_temp", style="primary"),
                 InlineKeyboardButton(
-                    f"🎧 ꜱᴡɪᴛᴄʜ → {next_provider.upper()}",
-                    callback_data=f"ctrl:provider:{next_provider}",
+                    f"🎧 ꜱᴏᴜʀᴄᴇ: {provider.upper()}",
+                    callback_data=f"ctrl:provider:{provider}",
                     style="primary",
                 ),
             ],
@@ -164,7 +163,7 @@ def _owner_cmds_text() -> str:
         "• <code>/sendall &lt;msg&gt;</code> — Broadcast to users &amp; groups\n"
         "• <code>/users</code> — Show total bot users\n"
         "• <code>/groups</code> — List connected groups\n"
-        "• <code>/musicconnection annie|hep</code> — Switch music API\n"
+        "• <code>/musicconnection annie</code> — Check/confirm music API\n"
         "• <code>/startallhunts</code> — Start Demon Hunt globally\n"
         "• <code>/testhunt</code> — Test Demon Hunt spawn\n"
         "• <code>/ping</code> — Check latency, uptime &amp; RAM"

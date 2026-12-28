@@ -747,7 +747,7 @@ vertically, or diagonally to win.
 
 <blockquote>
 • <code>/control</code> • <code>/controlroom</code> — Interactive HQ panel
-• <code>/musicconnection annie|hep</code> — Switch music API
+• <code>/musicconnection annie</code> — Check/confirm music API
 • <code>/sendall &lt;msg&gt;</code> — Global broadcast
 • <code>/users</code> • <code>/groups</code> — User &amp; group counts
 • <code>/startallhunts</code> • <code>/testhunt</code> — Hunt controls

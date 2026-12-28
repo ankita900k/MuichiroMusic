@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from datetime import datetime, timezone
+import json
 import logging
 import os
 import random
@@ -36,10 +37,14 @@ _RECENT_IDS: dict[int, deque[str]] = {}
 _RECENT_ISRCS: dict[int, deque[str]] = {}
 _SKIPPED_ISRCS: dict[int, deque[str]] = {}
 _RECENT_TITLES: dict[int, deque[str]] = {}
+_SKIPPED_TITLES: dict[int, deque[str]] = {}
 _RECENT_ARTISTS: dict[int, deque[str]] = {}
+_GROQ_SUGGESTION_QUEUES: dict[int, deque[dict[str, Any]]] = {}
+_GROQ_QUEUE_MAX_CHATS = 32
 _MAX_RECENT_SONGS = 30
 _MAX_RECENT_ISRCS = 50
 _MAX_RECENT_ARTISTS = 10
+_GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
 
 _EPISODE_RE = re.compile(r"(?:ep(?:isode)?\s*\d+|s\d+e\d+|season\s+\d+)", re.IGNORECASE)
 _NOISE_RE = re.compile(
@@ -278,6 +283,8 @@ def record_skipped(
     if norm and len(norm) >= 4:
         titles = _RECENT_TITLES.setdefault(cid, deque(maxlen=_MAX_RECENT_SONGS))
         titles.append(norm)
+        skipped_titles = _SKIPPED_TITLES.setdefault(cid, deque(maxlen=_MAX_RECENT_SONGS))
+        skipped_titles.append(norm)
 
 
 def is_recent(chat_id: int, video_id: str | None, title: str, isrc: str | None = None) -> bool:
@@ -302,13 +309,35 @@ def clear_chat_history(chat_id: int) -> None:
     _RECENT_ISRCS.pop(cid, None)
     _SKIPPED_ISRCS.pop(cid, None)
     _RECENT_TITLES.pop(cid, None)
+    _SKIPPED_TITLES.pop(cid, None)
     _RECENT_ARTISTS.pop(cid, None)
+    _GROQ_SUGGESTION_QUEUES.pop(cid, None)
     _status_cache.pop(cid, None)
+
+
+def evict_inactive_chats(active_chat_ids: set[int]) -> int:
+    """Drop per-chat AutoPlay memory for chats that are no longer active."""
+    all_cids = (
+        set(_RECENT_IDS)
+        | set(_RECENT_ISRCS)
+        | set(_SKIPPED_ISRCS)
+        | set(_RECENT_TITLES)
+        | set(_SKIPPED_TITLES)
+        | set(_RECENT_ARTISTS)
+        | set(_GROQ_SUGGESTION_QUEUES)
+    )
+    removed = 0
+    for cid in all_cids:
+        if cid not in active_chat_ids:
+            clear_chat_history(cid)
+            removed += 1
+    return removed
 
 
 def clear_caches() -> None:
     _search_cache.clear()
     _status_cache.clear()
+    _GROQ_SUGGESTION_QUEUES.clear()
 
 
 # ── Detection & query building ──────────────────────────────────────────────
@@ -401,7 +430,188 @@ def build_queries(
     return deduped[:6], resolved_artist, lang, mood
 
 
-# ── MusicAPI Recommendations integration (https://musicapi.com/docs) ────────
+# ── Groq AI song recommendations (primary, uses GROQ_API_KEY) ──────────────
+
+def _groq_model() -> str:
+    return (os.getenv("GROQ_AUTOPLAY_MODEL") or _GROQ_DEFAULT_MODEL).strip() or _GROQ_DEFAULT_MODEL
+
+
+def is_groq_configured() -> bool:
+    return bool((os.getenv("GROQ_API_KEY") or "").strip())
+
+
+def _parse_groq_suggestions(raw_text: str) -> list[dict[str, str]]:
+    """Extract a clean list of {title, artist} suggestions from Groq output."""
+    text = (raw_text or "").strip()
+    if not text:
+        return []
+    # Strip markdown code fences if present.
+    fenced = re.search(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
+    if fenced:
+        text = fenced.group(1).strip()
+
+    parsed: Any = None
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        arr_match = re.search(r"\[.*\]", text, re.DOTALL)
+        if arr_match:
+            try:
+                parsed = json.loads(arr_match.group(0))
+            except json.JSONDecodeError:
+                return []
+        else:
+            obj_match = re.search(r"\{.*\}", text, re.DOTALL)
+            if obj_match:
+                try:
+                    parsed = json.loads(obj_match.group(0))
+                except json.JSONDecodeError:
+                    return []
+            else:
+                return []
+
+    if isinstance(parsed, dict):
+        for key in ("songs", "tracks", "recommendations", "suggestions", "items"):
+            if isinstance(parsed.get(key), list):
+                parsed = parsed[key]
+                break
+        else:
+            return []
+
+    if not isinstance(parsed, list):
+        return []
+
+    cleaned: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or item.get("song") or item.get("name") or "").strip()
+        artist = str(item.get("artist") or item.get("singer") or "").strip()
+        if not title or len(title) < 2 or len(title) > 100:
+            continue
+        if any(bad in title.lower() for bad in _BAD_WORDS):
+            continue
+        norm = normalize_title(title)
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        cleaned.append(
+            {
+                "id": f"groq:{norm[:40]}",
+                "title": title,
+                "artist": artist[:80] if artist else "",
+                "url": None,
+                "source": "groq",
+            }
+        )
+    return cleaned
+
+
+def _pop_usable_groq_candidate(chat_id: int, last_norm: str) -> dict[str, Any] | None:
+    queue = _GROQ_SUGGESTION_QUEUES.get(chat_id)
+    if not queue:
+        return None
+    while queue:
+        item = queue.popleft()
+        title = item.get("title") or ""
+        if not title:
+            continue
+        if last_norm and normalize_title(title) == last_norm:
+            continue
+        if is_recent(chat_id, None, title):
+            continue
+        return item
+    _GROQ_SUGGESTION_QUEUES.pop(chat_id, None)
+    return None
+
+
+async def _find_via_groq(
+    chat_id: int,
+    *,
+    last_title: str,
+    last_artist: str = "",
+) -> dict[str, Any] | None:
+    """Use Groq AI to recommend similar real songs (free tier, cached in batches)."""
+    if not is_groq_configured():
+        return None
+
+    cid = int(chat_id)
+    last_norm = normalize_title(last_title)
+
+    # Serve from the cached batch first to avoid calling Groq on every track.
+    cached = _pop_usable_groq_candidate(cid, last_norm)
+    if cached:
+        return cached
+
+    resolved_artist = clean_artist_name(last_artist, last_title)
+    lang = detect_lang(last_title, resolved_artist)
+    mood = detect_mood(last_title)
+    recent_titles = list(_RECENT_TITLES.get(cid, ()))[-15:]
+    skipped_titles = list(_SKIPPED_TITLES.get(cid, ()))[-10:]
+
+    avoid_lines: list[str] = []
+    if recent_titles:
+        avoid_lines.append("Recently played (DO NOT repeat): " + ", ".join(recent_titles))
+    if skipped_titles:
+        avoid_lines.append("User skipped (avoid similar vibe to these): " + ", ".join(skipped_titles))
+    avoid_block = ("\n" + "\n".join(avoid_lines)) if avoid_lines else ""
+
+    prompt = (
+        f"Last played song: \"{last_title}\""
+        + (f" by {last_artist}" if last_artist and last_artist.lower() != "unknown artist" else "")
+        + f"\nDetected language: {lang} | Mood: {mood}{avoid_block}\n\n"
+        "Suggest 6 real, well-known official songs with a matching language, era, and mood "
+        "that would flow smoothly right after this track. Avoid slowed, reverb, lofi, remix, "
+        "cover, live, or karaoke versions unless the last song is one. "
+        "Do NOT repeat the last song or anything in the recently played list. "
+        "Reply with ONLY a valid JSON array like: "
+        '[{"title":"Song Name","artist":"Artist Name"}]'
+    )
+
+    try:
+        from core.clients import groq_chat_client
+
+        response = await asyncio.wait_for(
+            groq_chat_client.chat.completions.create(
+                model=_groq_model(),
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a music recommendation engine. "
+                            "Output strictly a raw JSON array of objects with keys "
+                            "\"title\" and \"artist\". No commentary, no markdown."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.7,
+                max_tokens=320,
+            ),
+            timeout=12,
+        )
+        content = ""
+        if response and getattr(response, "choices", None):
+            content = getattr(response.choices[0].message, "content", "") or ""
+        suggestions = _parse_groq_suggestions(content)
+    except Exception as exc:
+        log.debug("Groq AutoPlay suggestion skipped: %s: %s", type(exc).__name__, exc)
+        return None
+
+    if not suggestions:
+        return None
+
+    # Keep bounded chat count in memory for Render free tier.
+    if cid not in _GROQ_SUGGESTION_QUEUES and len(_GROQ_SUGGESTION_QUEUES) >= _GROQ_QUEUE_MAX_CHATS:
+        oldest_cid = next(iter(_GROQ_SUGGESTION_QUEUES))
+        _GROQ_SUGGESTION_QUEUES.pop(oldest_cid, None)
+
+    _GROQ_SUGGESTION_QUEUES[cid] = deque(suggestions, maxlen=8)
+    return _pop_usable_groq_candidate(cid, last_norm)
+
+
+# ── MusicAPI Recommendations integration (optional backup) ──────────────────
 
 def _musicapi_config() -> tuple[str, str, str, str]:
     base_url = (os.getenv("MUSICAPI_BASE_URL") or "https://api.musicapi.com").rstrip("/")
@@ -614,11 +824,6 @@ async def _find_via_musicapi(
         recent = _RECENT_ISRCS.get(cid)
         if recent:
             seed_isrc = recent[0]
-    if not seed_isrc and last_title:
-        from .downloader import search_library_isrc
-
-        lookup_query = f"{last_title} {last_artist}".strip() if last_artist and last_artist.lower() != "unknown artist" else last_title
-        seed_isrc = await search_library_isrc(lookup_query)
     if not seed_isrc:
         return None
 
@@ -904,8 +1109,25 @@ async def find_next_similar(
     last_isrc: str | None = None,
     user_id: int | str | None = None,
 ) -> dict[str, Any] | None:
-    """Find the best non-repeated similar song (MusicAPI first, YouTube fallback)."""
-    # 1) Primary: MusicAPI playlist co-occurrence / session recommendations.
+    """Find the best non-repeated similar song (Groq AI -> MusicAPI -> YouTube)."""
+    # 1) Primary: Groq AI recommendations (free tier, uses existing GROQ_API_KEY).
+    try:
+        groq_candidate = await _find_via_groq(
+            chat_id,
+            last_title=last_title,
+            last_artist=last_artist,
+        )
+        if groq_candidate:
+            log.info(
+                "AutoPlay picked Groq track %r by %r",
+                groq_candidate.get("title"),
+                groq_candidate.get("artist") or "unknown",
+            )
+            return groq_candidate
+    except Exception as exc:
+        log.debug("Groq AutoPlay lookup skipped: %s", type(exc).__name__)
+
+    # 2) Optional backup: MusicAPI playlist co-occurrence / session recommendations.
     try:
         api_candidate = await _find_via_musicapi(
             chat_id,
@@ -924,7 +1146,7 @@ async def find_next_similar(
     except Exception as exc:
         log.debug("MusicAPI AutoPlay lookup skipped: %s", type(exc).__name__)
 
-    # 2) Fallback: smart YouTube Data API / yt-dlp official-track search.
+    # 3) Fallback: smart YouTube Data API / yt-dlp official-track search.
     recent_artists = list(_RECENT_ARTISTS.get(int(chat_id), ()))
     queries, artist, lang, mood = build_queries(last_title, last_artist, recent_artists)
     random.shuffle(queries)
