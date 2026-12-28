@@ -1778,6 +1778,79 @@ async def uno_say_listener(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         game.say_uno_event.set()
 
 
+_STICKER_GEN_LOCK: asyncio.Lock | None = None
+
+
+@safe_handler("UNO sticker generator")
+async def uno_gen_stickers_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Owner-only: render UNO card stickers with Pillow & upload them to Telegram."""
+    global _STICKER_GEN_LOCK
+    msg = update.effective_message
+    user = update.effective_user
+    if not msg or not user:
+        return
+    if int(user.id) != int(OWNER_ID):
+        await msg.reply_text("🚫 Owner only command.")
+        return
+
+    if _STICKER_GEN_LOCK is None:
+        _STICKER_GEN_LOCK = asyncio.Lock()
+    if _STICKER_GEN_LOCK.locked():
+        await msg.reply_text("⏳ Sticker generation is already running!")
+        return
+
+    arg = (context.args[0].strip().lower() if context.args else "classic")
+    if arg == "all":
+        targets = list(THEMES.keys())
+    elif arg in THEMES:
+        targets = [arg]
+    else:
+        await msg.reply_text(
+            "Usage: <code>/genunostickers [classic|colorblind|minimalist|nomercy|all]</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    status_msg = await msg.reply_text(
+        f"🎨 <b>Generating UNO stickers</b> for: <code>{', '.join(targets)}</code>...\n"
+        "<i>This uploads ~110–140 stickers per theme to Telegram. Please wait.</i>",
+        parse_mode=ParseMode.HTML,
+    )
+
+    from games.uno.sticker_gen import generate_theme_stickers
+
+    async def _progress(text: str) -> None:
+        try:
+            await status_msg.edit_text(
+                f"🎨 <b>Generating UNO stickers...</b>\n<code>{escape(text)}</code>",
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:
+            pass
+
+    async with _STICKER_GEN_LOCK:
+        summaries = []
+        for theme in targets:
+            res = await generate_theme_stickers(
+                context.bot,
+                OWNER_ID,
+                theme,
+                progress_cb=_progress,
+            )
+            summaries.append(
+                f"✅ <b>{theme_label(theme)}</b> ({res['colored_count']} + {res['grey_count']} stickers)\n"
+                f"  • <a href=\"https://t.me/addstickers/{res['colored_pack']}\">Colored Pack</a> | "
+                f"<a href=\"https://t.me/addstickers/{res['grey_pack']}\">Locked Pack</a>"
+            )
+
+    await status_msg.edit_text(
+        "🃏 <b>UNO Stickers Ready!</b>\n"
+        "<i>Theme JSON files &amp; live cache updated.</i>\n\n" + "\n".join(summaries),
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
+    )
+
+
 def get_uno_handlers() -> list:
     """Return all PTB handlers for the UnuRobot-inspired Inline UNO feature."""
     return [
@@ -1791,6 +1864,7 @@ def get_uno_handlers() -> list:
         CommandHandler("unosettings", uno_settings_command),
         CommandHandler("unostats", uno_stats_command),
         CommandHandler("unorules", uno_rules_command),
+        CommandHandler("genunostickers", uno_gen_stickers_command),
         CallbackQueryHandler(uno_callback, pattern=r"^uno_"),
         InlineQueryHandler(uno_inline_query),
         ChosenInlineResultHandler(uno_chosen_inline_result),
