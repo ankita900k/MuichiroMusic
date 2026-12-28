@@ -50,6 +50,7 @@ OWNER_ID = 6608396796
 PLAYER_TITLE_MAX_CHARS = 28
 _OWNER_LINK = f'<a href="tg://openmessage?user_id={OWNER_ID}">NyxLuciferX02</a>'
 _MAX_AUTO_SKIP_ATTEMPTS = 3
+_MAX_AUTOPLAY_CANDIDATE_ATTEMPTS = 4
 
 
 def _mention_user(user_id: int | None, name: str | None) -> str:
@@ -746,55 +747,118 @@ async def _send_audio(update, track: Track):
 async def _resolve_autoplay_track(chat_id: int, old: Track | None) -> Track | None:
     if not old or not music_autoplay.is_autoplay_on(chat_id):
         return None
-    try:
-        candidate = await music_autoplay.find_next_similar(
-            chat_id,
-            last_title=old.title,
-            last_artist=old.artist or "",
-            last_video_id=old.video_id,
-            last_isrc=old.isrc,
-            user_id=old.requested_by or chat_id,
-        )
-        if not candidate:
+    max_dur = music_autoplay.MAX_AUTOPLAY_DURATION_SECONDS
+    for attempt in range(1, _MAX_AUTOPLAY_CANDIDATE_ATTEMPTS + 1):
+        try:
+            candidate = await music_autoplay.find_next_similar(
+                chat_id,
+                last_title=old.title,
+                last_artist=old.artist or "",
+                last_video_id=old.video_id,
+                last_isrc=old.isrc,
+                user_id=old.requested_by or chat_id,
+            )
+            if not candidate:
+                return None
+
+            cand_source = candidate.get("source", "youtube")
+            cand_id = candidate.get("id")
+            cand_title = (candidate.get("title") or "").strip()
+            cand_artist = (candidate.get("artist") or "").strip()
+            cand_channel = (candidate.get("channel") or "").strip()
+            cand_url = candidate.get("url")
+            cand_dur = int(candidate.get("duration") or 0)
+
+            # Pre-download guard: block playlists, compilations, and >15 min tracks BEFORE Annie runs.
+            if music_autoplay.is_blocked_autoplay_query(
+                cand_title, cand_channel or cand_artist, cand_dur or None, cand_url
+            ):
+                log.info(
+                    "AutoPlay blocked candidate before download (%s/%s): %r (%ss)",
+                    attempt, _MAX_AUTOPLAY_CANDIDATE_ATTEMPTS, cand_title, cand_dur,
+                )
+                music_autoplay.record_skipped(
+                    chat_id, isrc=candidate.get("isrc"), video_id=cand_id, title=cand_title
+                )
+                continue
+
+            search_target = cand_url or (
+                normalize_song_query(f"{cand_title} {cand_artist}".strip(), "official")
+                if cand_title
+                else ""
+            )
+            if not search_target:
+                continue
+
+            # If duration is still unknown, verify metadata first (no media download).
+            if not cand_dur:
+                pre_meta = await resolve_youtube_metadata(search_target, prefer_official=True)
+                pre_dur = int(pre_meta.get("duration") or 0)
+                pre_title = (pre_meta.get("title") or cand_title).strip()
+                pre_artist = (pre_meta.get("artist") or cand_artist).strip()
+                pre_url = pre_meta.get("webpage_url") or cand_url
+                if music_autoplay.is_blocked_autoplay_query(
+                    pre_title, pre_artist, pre_dur or None, pre_url
+                ) or (pre_dur and pre_dur > max_dur):
+                    log.info(
+                        "AutoPlay blocked candidate via metadata pre-check (%s/%s): %r (%ss)",
+                        attempt, _MAX_AUTOPLAY_CANDIDATE_ATTEMPTS, pre_title, pre_dur,
+                    )
+                    music_autoplay.record_skipped(
+                        chat_id, isrc=candidate.get("isrc"), video_id=pre_meta.get("id") or cand_id, title=pre_title
+                    )
+                    continue
+                if pre_url and isinstance(pre_url, str) and pre_url.startswith(("http://", "https://")):
+                    search_target = pre_url
+
+            info = await resolve(search_target)
+            final_title = info.get("title") or cand_title or "AutoPlay Track"
+            final_artist = info.get("artist") or cand_artist or "Unknown Artist"
+            final_dur = int(info.get("duration") or cand_dur or 0)
+            final_url = info.get("webpage_url") or search_target
+
+            # Post-resolve guard: verify real probed audio duration strictly <= 15 minutes.
+            if (
+                final_dur > max_dur
+                or music_autoplay.is_blocked_autoplay_query(final_title, final_artist, final_dur or None, final_url)
+            ):
+                log.warning(
+                    "AutoPlay rejected resolved long/blocked track (%s/%s): %r (%ss > %ss)",
+                    attempt, _MAX_AUTOPLAY_CANDIDATE_ATTEMPTS, final_title, final_dur, max_dur,
+                )
+                cleanup_media(info.get("media_path"))
+                music_autoplay.record_skipped(
+                    chat_id, isrc=info.get("isrc") or candidate.get("isrc"),
+                    video_id=info.get("id") or cand_id, title=final_title,
+                )
+                continue
+
+            next_track = Track(
+                query=cand_title or search_target,
+                title=final_title,
+                requested_by=0,
+                requested_name="✨ AutoPlay",
+                source_url=final_url,
+                artist=final_artist,
+                thumbnail=info.get("thumbnail"),
+                duration=info.get("duration") or (cand_dur or None),
+                source_stream_url=info.get("stream_url"),
+                video_id=info.get("id") or cand_id,
+                media_path=info.get("media_path"),
+                provider="annie",
+                isrc=info.get("isrc") or candidate.get("isrc"),
+                album=info.get("album"),
+                media_type="audio",
+            )
+            monitoring.music_event(
+                f"AUTOPLAY SELECTED · chat_id={chat_id} · source={cand_source} · "
+                f"duration={next_track.duration or '?'}s · title={next_track.title!r}"
+            )
+            return next_track
+        except Exception as exc:
+            log.warning("AutoPlay failed for chat %s (attempt %s): %s", chat_id, attempt, exc)
             return None
-
-        cand_source = candidate.get("source", "youtube")
-        cand_title = (candidate.get("title") or "").strip()
-        cand_artist = (candidate.get("artist") or "").strip()
-
-        search_target = candidate.get("url") or (
-            normalize_song_query(f"{cand_title} {cand_artist}".strip(), "official")
-            if cand_title
-            else ""
-        )
-        if not search_target:
-            return None
-
-        info = await resolve(search_target)
-        next_track = Track(
-            query=cand_title or search_target,
-            title=info.get("title") or cand_title or "AutoPlay Track",
-            requested_by=0,
-            requested_name="✨ AutoPlay",
-            source_url=info.get("webpage_url") or search_target,
-            artist=info.get("artist") or cand_artist or "Unknown Artist",
-            thumbnail=info.get("thumbnail"),
-            duration=info.get("duration"),
-            source_stream_url=info.get("stream_url"),
-            video_id=info.get("id") or candidate.get("id"),
-            media_path=info.get("media_path"),
-            provider="annie",
-            isrc=info.get("isrc") or candidate.get("isrc"),
-            album=info.get("album"),
-            media_type="audio",
-        )
-        monitoring.music_event(
-            f"AUTOPLAY SELECTED · chat_id={chat_id} · source={cand_source} · title={next_track.title!r}"
-        )
-        return next_track
-    except Exception as exc:
-        log.warning("AutoPlay failed for chat %s: %s", chat_id, exc)
-        return None
+    return None
 
 
 async def _cleanup_idle_vc(chat_id: int, state, old_path: str | None = None) -> None:
@@ -1425,8 +1489,10 @@ async def autoplay_command(update, context):
 
     await react_random(message, "music")
     status_badge = "🟢 <b>ON</b>" if enabled else "🔴 <b>OFF</b>"
+    engine = "Groq AI" if music_autoplay.is_groq_configured() else "YouTube Smart Search"
+    max_mins = music_autoplay.MAX_AUTOPLAY_DURATION_SECONDS // 60
     detail = (
-        "Similar non-repeated tracks will play automatically when the queue finishes."
+        f"Similar single tracks (max {max_mins} min, playlists blocked) via <b>{engine}</b> will play automatically when the queue finishes."
         if enabled
         else "Playback will stop normally when the queue finishes."
     )

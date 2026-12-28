@@ -11,6 +11,13 @@ from telegram.ext import ContextTypes
 from telegram.constants import ParseMode
 from html import escape
 
+from games.points import (
+    award_game_win,
+    format_win_bonus,
+    record_game_draw,
+    record_game_loss,
+)
+
 
 # ==========================================
 # ACTIVE GAMES
@@ -607,12 +614,18 @@ async def connect4_callback(
                 "Player"
             )
 
+            earned = award_game_win("c4", user, full_name=name)
+            for pid in game["players"]:
+                if pid != user.id:
+                    record_game_loss("c4", pid, full_name=game["names"].get(pid))
+            bonus_line = f"\n{format_win_bonus('c4', earned)}" if earned else ""
+
             await query.edit_message_text(
 
                 "🏆 <b>CONNECT 4 WINNER!</b>\n"
                 "━━━━━━━━━━━━━━━━━━\n\n"
 
-                f"👑 {player_mention(user.id, name)}\n\n"
+                f"👑 {player_mention(user.id, name)}{bonus_line}\n\n"
 
                 f"{piece} <b>Connected four!</b>\n\n"
 
@@ -632,6 +645,9 @@ async def connect4_callback(
         # ==================================
 
         if check_draw(game["board"]):
+
+            for pid in game["players"]:
+                record_game_draw("c4", pid, full_name=game["names"].get(pid))
 
             await query.edit_message_text(
 

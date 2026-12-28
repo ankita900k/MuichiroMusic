@@ -10,6 +10,13 @@ from telegram import (
 
 from telegram.ext import ContextTypes
 
+from games.points import (
+    award_game_win,
+    format_win_bonus,
+    record_game_draw,
+    record_game_loss,
+)
+
 
 # ==========================================
 # ACTIVE GAMES
@@ -540,12 +547,22 @@ async def ttt_callback(
             winner_user = (
                 game["player_x_user"]
             )
+            loser_user = (
+                game["player_o_user"]
+            )
 
         else:
 
             winner_user = (
                 game["player_o_user"]
             )
+            loser_user = (
+                game["player_x_user"]
+            )
+
+        earned = award_game_win("ttt", winner_user)
+        record_game_loss("ttt", loser_user)
+        bonus_line = f"\n{format_win_bonus('ttt', earned)}" if earned else ""
 
         winner_name = mention_user(
             winner_user
@@ -557,7 +574,7 @@ async def ttt_callback(
 
             f"{board_text(game['board'])}\n\n"
 
-            f"🎉 {winner_name} <b>wins!</b>\n\n"
+            f"🎉 {winner_name} <b>wins!</b>{bonus_line}\n\n"
             "🔥 GG!",
 
             parse_mode="HTML"
@@ -572,6 +589,9 @@ async def ttt_callback(
     # ==========================================
 
     if is_draw(game["board"]):
+
+        record_game_draw("ttt", game["player_x_user"])
+        record_game_draw("ttt", game["player_o_user"])
 
         await query.edit_message_text(
 

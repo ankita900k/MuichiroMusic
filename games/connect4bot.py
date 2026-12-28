@@ -15,6 +15,13 @@ from telegram import (
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
+from games.points import (
+    award_game_win,
+    format_win_bonus,
+    record_game_draw,
+    record_game_loss,
+)
+
 
 # ============================================================
 # GAME STORAGE
@@ -1482,6 +1489,9 @@ async def connect4bot_callback(
                 game_key
             ]
 
+            earned = award_game_win("c4", user)
+            bonus_line = f"\n{format_win_bonus('c4', earned)}" if earned else ""
+
             await query.answer(
                 "🏆 You won!"
             )
@@ -1492,7 +1502,7 @@ async def connect4bot_callback(
                 "━━━━━━━━━━━━━━━━━━━━\n\n"
 
                 f"👑 Winner: "
-                f"{player_mention(user.id, user.full_name)}\n\n"
+                f"{player_mention(user.id, user.full_name)}{bonus_line}\n\n"
 
                 f"{board_text(board)}\n\n"
 
@@ -1513,6 +1523,8 @@ async def connect4bot_callback(
             del connect4_games[
                 game_key
             ]
+
+            record_game_draw("c4", user)
 
             await query.answer(
                 "🤝 Draw!"
@@ -1588,6 +1600,8 @@ async def connect4bot_callback(
                     game_key
                 ]
 
+                record_game_draw("c4", user)
+
                 await query.edit_message_text(
 
                     "🤝 <b>CONNECT 4 • DRAW</b>\n"
@@ -1627,6 +1641,8 @@ async def connect4bot_callback(
                 game_key
             ]
 
+            record_game_loss("c4", user)
+
             await query.edit_message_text(
 
                 "🤖 <b>𝐂𝐎𝐍𝐍𝐄𝐂𝐓 𝟒 • 𝐌𝐔𝐈𝐂𝐇𝐈𝐑𝐎 𝐖𝐈𝐍𝐒!</b>\n"
@@ -1655,6 +1671,8 @@ async def connect4bot_callback(
             del connect4_games[
                 game_key
             ]
+
+            record_game_draw("c4", user)
 
             await query.edit_message_text(
 

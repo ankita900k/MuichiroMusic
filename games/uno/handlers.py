@@ -30,6 +30,12 @@ from telegram.ext import (
 import core.monitoring as monitoring
 from core.config import OWNER_ID
 from core.error_handler import safe_handler, sanitize_error
+from games.points import (
+    award_game_win,
+    format_win_bonus,
+    get_game_points_profile,
+    record_game_loss,
+)
 from games.uno.cards import (
     BLACK,
     COLORS,
@@ -392,8 +398,13 @@ async def _verify_cards(
 
     if hand_size == 0:
         is_first = game.winner
+        bonus_line = ""
+        if is_first:
+            earned = award_game_win("uno", player)
+            if earned:
+                bonus_line = f"\n{format_win_bonus('uno', earned)}"
         headline = (
-            f"🏆 {player.mention} <b>won the game in 1st place!</b> 🎉"
+            f"🏆 {player.mention} <b>won the game in 1st place!</b> 🎉{bonus_line}"
             if is_first
             else f"🎉 {player.mention} finished their hand!"
         )
@@ -412,6 +423,8 @@ async def _verify_cards(
                 cards_played=player.total_cards,
                 count_match=True,
             )
+            if not is_first:
+                record_game_loss("uno", player)
             was_current = game.next_player and game.next_player.id == player.id
             if was_current:
                 game.advance_player()
@@ -425,17 +438,20 @@ async def _verify_cards(
             await _prompt_next_turn(context, game)
         else:
             for p in list(game.players.values()):
+                won_here = is_first and p.id == player.id
                 record_match_result(
                     p.id,
-                    won=(is_first and p.id == player.id),
+                    won=won_here,
                     cards_played=p.total_cards,
                     count_match=True,
                 )
+                if not won_here:
+                    record_game_loss("uno", p)
             cleanup_game(game)
             await _finish_lobby_message(
                 context,
                 game,
-                f"🏆 <b>UNO MATCH OVER</b>\n\n🥇 Winner: {player.mention}",
+                f"🏆 <b>UNO MATCH OVER</b>\n\n🥇 Winner: {player.mention}{bonus_line}",
             )
             await context.bot.send_message(
                 chat_id=game.chat_id,
@@ -459,12 +475,14 @@ async def _verify_cards(
             cards_played=player.total_cards,
             count_match=True,
         )
+        record_game_loss("uno", player)
         was_current = game.next_player and game.next_player.id == player.id
         if was_current:
             game.advance_player()
         game.remove_player(player.id)
         if len(game.players) < MINIMUM_PLAYERS:
             survivor = next(iter(game.players.values()), None)
+            bonus_line = ""
             if survivor:
                 record_match_result(
                     survivor.id,
@@ -472,8 +490,11 @@ async def _verify_cards(
                     cards_played=survivor.total_cards,
                     count_match=True,
                 )
+                earned = award_game_win("uno", survivor)
+                if earned:
+                    bonus_line = f"\n{format_win_bonus('uno', earned)}"
             cleanup_game(game)
-            win_line = f"\n🥇 Winner: {survivor.mention}" if survivor else ""
+            win_line = f"\n🥇 Winner: {survivor.mention}{bonus_line}" if survivor else ""
             await _finish_lobby_message(context, game, f"🏁 <b>UNO MATCH OVER</b>{win_line}")
             await context.bot.send_message(
                 chat_id=game.chat_id,
@@ -622,17 +643,21 @@ async def uno_stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
 
 def _stats_text(user_id: int, full_name: str, stats) -> str:
+    pts_profile = get_game_points_profile("uno", user_id)
     if not stats.track_stats:
         return (
             f"📊 <b>UNO Stats • {mention_html(user_id, full_name)}</b>\n\n"
+            f"• <b>UNO Points:</b> {pts_profile['points']:,}\n\n"
             "<i>Stat tracking is currently OFF. Toggle below to record wins, matches &amp; cards played.</i>"
         )
     win_rate = (stats.wins / stats.matches * 100.0) if stats.matches > 0 else 0.0
     return (
         f"📊 <b>UNO Stats • {mention_html(user_id, full_name)}</b>\n\n"
+        f"• <b>UNO Points:</b> {pts_profile['points']:,}\n"
         f"• <b>Matches:</b> {stats.matches}\n"
         f"• <b>Wins:</b> {stats.wins} ({win_rate:.1f}%)\n"
-        f"• <b>Cards Played:</b> {stats.cards_played}"
+        f"• <b>Cards Played:</b> {stats.cards_played}\n\n"
+        "<i>Use <code>/unopoints</code> &amp; <code>/unotop</code> for full UNO Points leaderboard!</i>"
     )
 
 

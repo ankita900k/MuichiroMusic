@@ -57,6 +57,7 @@ from games.connect_4 import (
     connect4_command,
     endconnect4_command,
 )
+from games.points import get_game_points_handlers
 from games.rock_paper_scissors import (
     end_rps_command,
     rps_callback,
@@ -160,6 +161,13 @@ async def post_init(application):
         BotCommand("stop", "Stop music & clear queue"),
         BotCommand("queue", "View the music queue"),
         BotCommand("fav", "View favourite songs"),
+        BotCommand("gamepoints", "View UNO, C4 & TTT points"),
+        BotCommand("unopoints", "Check your UNO Points"),
+        BotCommand("unotop", "Top 5 UNO Points leaderboard"),
+        BotCommand("c4points", "Check your Connect 4 Points"),
+        BotCommand("c4top", "Top 5 Connect 4 leaderboard"),
+        BotCommand("tttpoints", "Check your TTT Points"),
+        BotCommand("ttttop", "Top 5 TTT leaderboard"),
         BotCommand("font", "Convert text to stylish fonts"),
         BotCommand("zombies", "Remove deleted group accounts"),
         BotCommand("ping", "Check latency, uptime & RAM"),
@@ -356,6 +364,10 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CommandHandler("rpsbot", rpsbot_command))
     application.add_handler(CommandHandler("endrpsbot", endrpsbot_command))
     application.add_handler(CallbackQueryHandler(rpsbot_callback, pattern=r"^rpsb_"))
+
+    # Dedicated game points & leaderboards (separate from Demon Hunt Slayer Points)
+    for points_handler in get_game_points_handlers():
+        application.add_handler(points_handler)
 
     # Chat reset, groups, personality/mood, mystery game
     application.add_handler(CommandHandler("creset", creset))

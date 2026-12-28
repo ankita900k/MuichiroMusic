@@ -14,6 +14,13 @@ from telegram.constants import ParseMode
 
 from telegram.ext import ContextTypes
 
+from games.points import (
+    award_game_win,
+    format_win_bonus,
+    record_game_draw,
+    record_game_loss,
+)
+
 
 # ==========================================
 # ACTIVE GAMES
@@ -878,6 +885,9 @@ async def tttbot_callback(
                 None
             )
 
+            earned = award_game_win("ttt", user)
+            bonus_line = f"\n{format_win_bonus('ttt', earned)}" if earned else ""
+
             await query.answer(
                 "🎉 You won!"
             )
@@ -888,7 +898,7 @@ async def tttbot_callback(
                 "━━━━━━━━━━━━━━━━━━\n\n"
 
                 f"👑 "
-                f"{ttt_mention(user.id, user.full_name)}\n\n"
+                f"{ttt_mention(user.id, user.full_name)}{bonus_line}\n\n"
 
                 f"{ttt_board_text(game['board'])}\n\n"
 
@@ -909,6 +919,8 @@ async def tttbot_callback(
                 chat_id,
                 None
             )
+
+            record_game_draw("ttt", user)
 
             await query.answer(
                 "🤝 Draw!"
@@ -963,6 +975,8 @@ async def tttbot_callback(
                 None
             )
 
+            record_game_loss("ttt", user)
+
             await query.edit_message_text(
 
                 "🤖 <b>MUICHIRO WINS!</b>\n"
@@ -987,6 +1001,8 @@ async def tttbot_callback(
                 chat_id,
                 None
             )
+
+            record_game_draw("ttt", user)
 
             await query.edit_message_text(
 

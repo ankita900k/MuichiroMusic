@@ -563,13 +563,15 @@ and General Questions.
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
 <blockquote>
-❌ <b>Tic Tac Toe</b> — 1v1 &amp; vs Bot
+❌ <b>Tic Tac Toe</b> — 1v1 &amp; vs Bot <i>(+1 TTT Pt/win)</i>
 🪨 <b>Rock Paper Scissors</b> — 1v1 &amp; vs Bot
-🔴 <b>Connect 4</b> — 1v1 &amp; vs Bot
-🃏 <b>Uno</b> — Multiplayer card battle
+🔴 <b>Connect 4</b> — 1v1 &amp; vs Bot <i>(+5 C4 Pts/win)</i>
+🃏 <b>Uno</b> — Multiplayer card battle <i>(+10 UNO Pts/win)</i>
 </blockquote>
 
 ━━━━━━━━━━━━━━━━━━━━
+💰 <code>/gamepoints</code> — View all 3 game balances
+<i>(Separate from Demon Hunt's Slayer Points)</i>
 🎮 <i>Challenge your friends or beat Muichiro!</i>
 """,
         'buttons': [
@@ -600,9 +602,11 @@ and General Questions.
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
 • <code>/ttt</code> — Start a two-player game
+• <code>/tttpoints</code> — Check your TTT Points
+• <code>/ttttop</code> — Top 5 TTT leaderboard
 
 Get three marks in a row horizontally,
-vertically, or diagonally to win.
+vertically, or diagonally to win (<b>+1 TTT Point</b>).
 """,
         'buttons': [
             [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
@@ -616,6 +620,9 @@ vertically, or diagonally to win.
 
 • <code>/tttbot</code> — Start a match vs Muichiro
 • <code>/endtttbot</code> — End the current game
+• <code>/tttpoints</code> • <code>/ttttop</code> — TTT Points &amp; Top 5
+
+Win to earn <b>+1 TTT Point</b>!
 """,
         'buttons': [
             [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
@@ -655,6 +662,9 @@ vertically, or diagonally to win.
 
 • <code>/connect4</code> — Start a two-player match
 • <code>/endconnect4</code> — End the current game
+• <code>/c4points</code> • <code>/c4top</code> — C4 Points &amp; Top 5
+
+Win to earn <b>+5 C4 Points</b>!
 """,
         'buttons': [
             [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
@@ -668,6 +678,9 @@ vertically, or diagonally to win.
 
 • <code>/connect4bot</code> — Challenge Muichiro AI
 • <code>/endconnect4bot</code> — End the current game
+• <code>/c4points</code> • <code>/c4top</code> — C4 Points &amp; Top 5
+
+Win to earn <b>+5 C4 Points</b>!
 """,
         'buttons': [
             [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
@@ -688,6 +701,7 @@ vertically, or diagonally to win.
 • <code>/enduno</code> — End the active game
 • <code>/unosettings</code> — Themes &amp; house rules (Admin)
 • <code>/unostats</code> — View your wins &amp; cards played
+• <code>/unopoints</code> • <code>/unotop</code> — UNO Points &amp; Top 5 (<b>+10/win</b>)
 • <code>/unorules</code> — Themes &amp; game modes guide
 
 🎨 <b>Themes:</b> Classic • Colorblind • Minimalist • No Mercy
