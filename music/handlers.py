@@ -48,7 +48,7 @@ FORWARD_SECONDS = 10
 TRACKER_INTERVAL = max(3, int(os.getenv("MUSIC_TRACKER_INTERVAL", "5")))
 OWNER_ID = 6608396796
 PLAYER_TITLE_MAX_CHARS = 28
-_OWNER_LINK = f'<a href="tg://openmessage?user_id={OWNER_ID}">NyxLuciferX02</a>'
+_OWNER_LINK = f'<a href="tg://openmessage?user_id={OWNER_ID}">NyxLucianX02</a>'
 _MAX_AUTO_SKIP_ATTEMPTS = 3
 _MAX_AUTOPLAY_CANDIDATE_ATTEMPTS = 4
 
