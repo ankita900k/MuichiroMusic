@@ -1,106 +1,227 @@
+"""Lightweight FastAPI Telegram webhook server optimized for Render's 512 MB tier.
+
+Key optimizations:
+- All heavy HTML/CSS/JS web dashboards removed (stops multi-GB HTTP polling drain).
+- GZip compression enabled for JSON responses.
+- Drops pending Telegram updates on boot (drop_pending_updates=True) and ignores
+  stale pre-restart/old message commands + duplicate update_id retries before
+  constructing Update objects or queuing them.
+- Bounded update_queue backpressure and request body size limit.
+"""
+from __future__ import annotations
+
 import asyncio
+import json
+from collections import OrderedDict
 import os
+import secrets
+import time
 from dotenv import load_dotenv
 
 load_dotenv()
-import secrets
-import json
-from datetime import datetime, timezone
 
-from fastapi import FastAPI, Request, Header, HTTPException, Depends
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-import core.monitoring as monitoring
-from core import ram_manager
-from core.clients import close_shared_clients
 from telegram import Update
+
+import bot
+from core import monitoring, ram_manager
+from core.clients import close_shared_clients
 from features.demonslayer_hunt import initialize_demon_hunt
 from music import runtime as music_runtime
 from music.annie import annie
 from music.autoplay import clear_caches as clear_autoplay_caches
 from music.downloader import clear_metadata_cache, close_http_session
+from music.handlers import on_chat_update, on_stream_end
+from music.voice import VoiceChat
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int, minimum: int = 0) -> int:
+    try:
+        return max(minimum, int(os.environ.get(name, str(default))))
+    except (TypeError, ValueError):
+        return default
 
 
 def _clear_all_caches() -> None:
     clear_metadata_cache()
     clear_autoplay_caches()
-from music.voice import VoiceChat
-from music.handlers import on_chat_update, on_stream_end
 
-import bot
 
-app = FastAPI()
+async def _close_idle_http_sessions() -> None:
+    """Close idle outbound aiohttp sessions under critical RAM pressure."""
+    try:
+        if not ram_manager.DOWNLOAD_SEM.locked():
+            await close_http_session()
+            await annie.close_session()
+    except Exception:
+        pass
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
 monitor_security = HTTPBasic()
 WEBHOOK_URL = os.environ.get("WEBHOOK_URL") or os.environ.get("RENDER_EXTERNAL_URL")
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET")
+
+# Restart / stale-update & dedup configuration.
+DROP_PENDING_UPDATES_ON_BOOT = _env_bool("DROP_PENDING_UPDATES_ON_BOOT", True)
+IGNORE_OLD_UPDATES = _env_bool("IGNORE_OLD_UPDATES", True)
+OLD_UPDATE_GRACE_SECONDS = _env_int("OLD_UPDATE_GRACE_SECONDS", 10, 0)
+MAX_UPDATE_AGE_SECONDS = _env_int("MAX_UPDATE_AGE_SECONDS", 600, 15)
+UPDATE_DEDUP_SIZE = _env_int("UPDATE_DEDUP_SIZE", 500, 50)
+UPDATE_QUEUE_MAXSIZE = _env_int("UPDATE_QUEUE_MAXSIZE", 100, 10)
+MAX_WEBHOOK_BODY_BYTES = _env_int("MAX_WEBHOOK_BODY_BYTES", 1024 * 1024, 65536)
+
 ptb_app = None
 _background_tasks: list[asyncio.Task] = []
+_service_boot_wall: float = time.time()
+_service_boot_mono: float = time.monotonic()
+_seen_update_ids: OrderedDict[int, None] = OrderedDict()
+_webhook_stats: dict[str, int] = {
+    "accepted": 0,
+    "ignored_stale": 0,
+    "ignored_duplicate": 0,
+    "ignored_backpressure": 0,
+}
 
-MONITOR_HTML = r'''<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muichiro HQ · Monitor</title>
-<style>
-:root{color-scheme:dark;--bg:#050b0d;--card:#0c1719;--card2:#101f21;--line:#1d3c3e;--muted:#8ba8a8;--text:#e6fffb;--teal:#72e6d2;--teal2:#2db8a6;--red:#ff8790;--gold:#f1d58a}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#12383a 0,transparent 38%),radial-gradient(ellipse at 95% 15%,#15292c 0,transparent 32%),var(--bg);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);min-height:100vh}
-body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.14;background:repeating-linear-gradient(115deg,transparent 0 80px,#a7fff8 81px 82px,transparent 83px 180px);mask-image:linear-gradient(to bottom,black,transparent 65%)}
-.wrap{max-width:1440px;margin:auto;padding:22px}header{display:flex;justify-content:space-between;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:20px}.brand{display:flex;align-items:center;gap:14px}.mark{width:48px;height:48px;border-radius:15px;background:linear-gradient(145deg,#183e40,#0b1d20);border:1px solid #397a77;display:grid;place-items:center;color:var(--teal);font-size:25px;box-shadow:0 0 35px #42cdb022}h1{font-size:clamp(23px,3vw,32px);letter-spacing:.04em;margin:0}header p{color:var(--muted);margin:3px 0 0}.role{border:1px solid #326663;border-radius:999px;color:var(--teal);padding:7px 12px;background:#0a2425;font-size:12px;white-space:nowrap}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}.stat,.shell{background:linear-gradient(145deg,#0d1b1d,#091315);border:1px solid var(--line);border-radius:16px;box-shadow:0 15px 45px #0002}.stat{padding:16px}.stat label{color:var(--muted);font-size:12px}.stat strong{display:block;font-size:25px;margin-top:5px;color:var(--teal)}
-.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--line)}button,.navbtn{font:inherit;color:var(--text);border:1px solid #285052;background:#102426;border-radius:10px;padding:9px 12px;cursor:pointer;transition:.15s;text-decoration:none}button:hover,.navbtn:hover,.navbtn.active{border-color:var(--teal2);background:#153536;color:#c9fff6}button.primary{background:#174b49;border-color:#338c82}button.danger{border-color:#78464a;color:#ffb5b9;background:#291719}button:disabled{opacity:.5;cursor:not-allowed}.search{flex:1;min-width:180px;border:1px solid #285052;background:#061012;color:var(--text);padding:10px 12px;border-radius:10px;outline:none}.search:focus{border-color:var(--teal)}.tabs{display:flex;gap:8px;flex-wrap:wrap}.section{padding:14px}.sectionhead{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.sectionhead h2{font-size:16px;margin:0}.hint{font-size:12px;color:var(--muted)}.entries{display:grid;gap:8px;max-height:62vh;overflow:auto}.entry{border:1px solid #1a383a;background:#081315;border-radius:11px;padding:11px;overflow-wrap:anywhere}.meta{display:flex;gap:9px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:11px;margin-bottom:5px}.level{font-weight:800;color:var(--teal)}.level.ERROR,.level.CRITICAL{color:var(--red)}.level.WARNING{color:var(--gold)}.message{white-space:pre-wrap}.empty{padding:28px 12px;color:var(--muted);text-align:center;border:1px dashed #234346;border-radius:10px}.status{display:inline-flex;align-items:center;gap:7px;color:var(--teal);font-size:12px}.dot{width:7px;height:7px;border-radius:50%;background:#5be3ad;box-shadow:0 0 12px #5be3ad}.footer{color:var(--muted);font-size:11px;margin:15px 3px 0}.hidden{display:none!important}.toast{position:fixed;bottom:18px;right:18px;background:#143536;border:1px solid #397a77;border-radius:12px;padding:12px 16px;box-shadow:0 8px 30px #0008;max-width:90vw}
-@media(max-width:720px){.wrap{padding:14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat strong{font-size:21px}.toolbar{align-items:stretch}.search{flex-basis:100%}}
-</style></head><body><div class="wrap">
-<header><div class="brand"><div class="mark">霧</div><div><h1>MUICHIRO <span style="color:var(--teal)">HQ</span></h1><p>Live operations · music telemetry · mist console</p></div></div><div class="role" id="roleBadge">SECURE SESSION</div></header>
-<div class="stats"><div class="stat"><label>Music events stored</label><strong id="musicCount">—</strong></div><div class="stat"><label>Bot activity events</label><strong id="activityCount">—</strong></div><div class="stat"><label>Application log events</label><strong id="renderCount">—</strong></div><div class="stat"><label>Monitor status</label><strong id="healthValue" style="font-size:18px">CONNECTING</strong></div></div>
-<div class="shell"><div class="toolbar"><div class="tabs"><button class="navbtn active" data-tab="music">🎵 Music Logs</button><button class="navbtn" data-tab="activity">🌫️ Activity & Health</button><button class="navbtn" data-tab="render">⌘ Application Logs</button></div><input class="search" id="search" placeholder="Search current section…" aria-label="Search logs"><button id="refreshBtn" class="primary">↻ Refresh</button><button id="pauseBtn">Ⅱ Pause</button><button id="exportBtn" class="owner-only hidden">⇩ Export JSON</button><button id="ownerHQBtn" class="owner-only hidden">✦ Owner HQ</button><button id="clearBtn" class="owner-only hidden danger">⌫ Clear Logs</button></div>
-<div class="section"><div class="sectionhead"><h2 id="sectionTitle">🎵 Music Logs</h2><div class="hint"><span class="status"><span class="dot"></span><span id="lastUpdate">Waiting for first update</span></span></div></div><div id="entries" class="entries"><div class="empty">Connecting to Muichiro HQ…</div></div></div></div>
-<div class="footer">SQLite-backed event history · refreshes every 5 seconds · Telegram message contents are not stored by general activity logging. Render build/deploy logs remain in Render. Owner-only actions are enforced server-side.</div></div><div id="toast" class="toast hidden" role="status"></div>
-<script>
-let data={music:[],activity:[],render:[],counts:{}};let activeTab='music';let paused=false;let role='viewer';let timer=null;
-const titles={music:'🎵 Music Logs',activity:'🌫️ Bot Activity & Health',render:'⌘ Application Logs'};
-function toast(s){const t=document.getElementById('toast');t.textContent=s;t.classList.remove('hidden');setTimeout(()=>t.classList.add('hidden'),2800)}
-function render(){document.getElementById('sectionTitle').textContent=titles[activeTab];const q=document.getElementById('search').value.trim().toLowerCase();const box=document.getElementById('entries');box.replaceChildren();const items=(data[activeTab]||[]).filter(x=>!q||[x.time,x.level,x.message].some(v=>String(v||'').toLowerCase().includes(q)));if(!items.length){const e=document.createElement('div');e.className='empty';e.textContent=q?'No logs match your search.':'No entries yet. Activity appears here when the bot receives updates.';box.appendChild(e);return}for(const item of items){const card=document.createElement('article');card.className='entry';const meta=document.createElement('div');meta.className='meta';const time=document.createElement('span');time.textContent=item.time||'';const level=document.createElement('span');level.className='level '+(item.level||'INFO');level.textContent=item.level||'INFO';meta.append(time,level);const message=document.createElement('div');message.className='message';message.textContent=item.message||'';card.append(meta,message);box.appendChild(card)}}
-async function refresh(){try{const r=await fetch('/monitor/data?limit=500',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);data=await r.json();role=data.role||'viewer';document.getElementById('roleBadge').textContent=role==='owner'?'✦ OWNER ACCESS':'◉ MONITOR ACCESS';document.querySelectorAll('.owner-only').forEach(e=>e.classList.toggle('hidden',role!=='owner'));document.getElementById('musicCount').textContent=data.counts?.music??0;document.getElementById('activityCount').textContent=data.counts?.activity??0;document.getElementById('renderCount').textContent=data.counts?.render??0;document.getElementById('healthValue').textContent='ONLINE';document.getElementById('healthValue').style.color='var(--teal)';document.getElementById('lastUpdate').textContent='Updated '+new Date().toLocaleTimeString();render()}catch(e){document.getElementById('healthValue').textContent='OFFLINE';document.getElementById('healthValue').style.color='var(--red)';document.getElementById('entries').innerHTML='<div class="empty">Monitor data unavailable. Check credentials and service status.</div>'}}
-document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{activeTab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));document.getElementById('search').value='';render()}));document.getElementById('search').addEventListener('input',render);document.getElementById('refreshBtn').addEventListener('click',()=>refresh());document.getElementById('pauseBtn').addEventListener('click',e=>{paused=!paused;e.currentTarget.textContent=paused?'▶ Resume':'Ⅱ Pause';if(timer)clearInterval(timer);timer=paused?null:setInterval(refresh,5000);toast(paused?'Auto-refresh paused':'Auto-refresh resumed');});document.getElementById('ownerHQBtn').addEventListener('click',()=>{window.location.href='/owner'});document.getElementById('exportBtn').addEventListener('click',async()=>{try{const r=await fetch('/monitor/export');if(!r.ok)throw new Error('Export denied');const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='muichiro-monitor-logs.json';a.click();URL.revokeObjectURL(a.href);toast('Log export prepared')}catch(e){toast('Export failed')}});document.getElementById('clearBtn').addEventListener('click',async()=>{if(!confirm('Clear all stored monitoring logs? This cannot be undone.'))return;try{const r=await fetch('/monitor/clear',{method:'POST'});const j=await r.json();if(!r.ok)throw new Error(j.detail||'Clear failed');toast('Monitoring logs cleared');await refresh()}catch(e){toast('Could not clear logs: '+e.message)}});refresh();timer=setInterval(refresh,5000);
-</script></body></html>'''
+
+def _extract_update_timestamp(payload: dict) -> int | None:
+    """Return send/edit Unix timestamp for message-like updates only.
+
+    Intentionally excludes callback_query.message.date because that is when the
+    original inline menu was sent, NOT when the user tapped the button.
+    """
+    for key in ("message", "channel_post"):
+        obj = payload.get(key)
+        if isinstance(obj, dict):
+            ts = obj.get("date")
+            if isinstance(ts, (int, float)):
+                return int(ts)
+    for key in ("edited_message", "edited_channel_post"):
+        obj = payload.get(key)
+        if isinstance(obj, dict):
+            ts = obj.get("edit_date") or obj.get("date")
+            if isinstance(ts, (int, float)):
+                return int(ts)
+    return None
+
+
+def _is_stale_update(payload: dict) -> bool:
+    if not IGNORE_OLD_UPDATES:
+        return False
+    ts = _extract_update_timestamp(payload)
+    if ts is None:
+        return False
+    # Ignore anything sent before this server booted (with small clock-skew grace).
+    if ts < (_service_boot_wall - OLD_UPDATE_GRACE_SECONDS):
+        return True
+    # Also ignore delayed updates older than MAX_UPDATE_AGE_SECONDS while running.
+    if (time.time() - ts) > MAX_UPDATE_AGE_SECONDS:
+        return True
+    return False
+
+
+def _is_duplicate_update(update_id: object) -> bool:
+    if not isinstance(update_id, int):
+        return False
+    if update_id in _seen_update_ids:
+        _seen_update_ids.move_to_end(update_id)
+        return True
+    _seen_update_ids[update_id] = None
+    while len(_seen_update_ids) > UPDATE_DEDUP_SIZE:
+        _seen_update_ids.popitem(last=False)
+    return False
 
 
 def require_monitor_auth(credentials: HTTPBasicCredentials = Depends(monitor_security)):
     accounts = [
-        ("owner", os.environ.get("MONITOR_OWNER_USERNAME", os.environ.get("MONITOR_USERNAME", "")).strip(), os.environ.get("MONITOR_OWNER_PASSWORD", os.environ.get("MONITOR_PASSWORD", ""))),
-        ("viewer", os.environ.get("MONITOR_VIEWER_USERNAME", "").strip(), os.environ.get("MONITOR_VIEWER_PASSWORD", "")),
+        (
+            "owner",
+            os.environ.get("MONITOR_OWNER_USERNAME", os.environ.get("MONITOR_USERNAME", "")).strip(),
+            os.environ.get("MONITOR_OWNER_PASSWORD", os.environ.get("MONITOR_PASSWORD", "")),
+        ),
+        (
+            "viewer",
+            os.environ.get("MONITOR_VIEWER_USERNAME", "").strip(),
+            os.environ.get("MONITOR_VIEWER_PASSWORD", ""),
+        ),
     ]
     configured = [(role, user, password) for role, user, password in accounts if user and password]
     if not configured:
-        raise HTTPException(status_code=503, detail="Configure MONITOR_OWNER_USERNAME/PASSWORD and optionally MONITOR_VIEWER_USERNAME/PASSWORD.")
+        raise HTTPException(
+            status_code=503,
+            detail="Configure MONITOR_OWNER_USERNAME/PASSWORD to access monitoring endpoints.",
+        )
     for role, user, password in configured:
         valid_user = secrets.compare_digest(credentials.username.encode("utf-8"), user.encode("utf-8"))
         valid_password = secrets.compare_digest(credentials.password.encode("utf-8"), password.encode("utf-8"))
         if valid_user and valid_password:
             return {"username": user, "role": role}
-    raise HTTPException(status_code=401, detail="Invalid monitoring credentials", headers={"WWW-Authenticate": "Basic"})
+    raise HTTPException(
+        status_code=401,
+        detail="Invalid monitoring credentials",
+        headers={"WWW-Authenticate": "Basic"},
+    )
 
 
-import dashboard.owner_hq as owner_hq
-owner_hq.register_owner_routes(app, require_monitor_auth)
+@app.get("/")
+async def home():
+    """Minimal JSON root response (heavy HTML/JS dashboard removed to save RAM & bandwidth)."""
+    return {
+        "service": "muichiro-allinone",
+        "status": "online",
+        "uptime_seconds": int(time.monotonic() - _service_boot_mono),
+    }
 
 
-@app.get("/", response_class=HTMLResponse)
-async def home(_: dict = Depends(require_monitor_auth)):
-    return HTMLResponse(MONITOR_HTML)
+@app.get("/health")
+async def health():
+    # Liveness endpoint: keep Render's process check independent from DB outages.
+    return {"status": "alive"}
 
 
-@app.get("/monitor/data")
-async def monitor_data(account: dict = Depends(require_monitor_auth), limit: int = 250):
-    data = monitoring.snapshot(limit=limit)
-    data["role"] = account["role"]
-    data["username"] = account["username"]
-    data["memory"] = ram_manager.get_memory_snapshot()
-    return data
+@app.get("/health/database")
+async def database_health():
+    from core.database import get_status, health_check
+    from core.emergency_journal import get_status as get_journal_status
+
+    healthy = health_check()
+    status = get_status()
+    journal_status = get_journal_status()
+    return JSONResponse(
+        status_code=200 if healthy else 503,
+        content={
+            "status": "connected" if healthy else "degraded",
+            "backend": status.get("backend"),
+            "generation": status.get("generation"),
+            "emergency_journal_configured": journal_status.get("configured", False),
+        },
+    )
 
 
 @app.get("/monitor/ram")
 async def monitor_ram(account: dict = Depends(require_monitor_auth)):
     return {
         "memory": ram_manager.get_memory_snapshot(),
+        "webhook": {
+            **_webhook_stats,
+            "boot_timestamp": int(_service_boot_wall),
+            "ignore_old_updates": IGNORE_OLD_UPDATES,
+            "dedup_cache_size": len(_seen_update_ids),
+            "queue_size": ptb_app.update_queue.qsize() if ptb_app is not None else 0,
+        },
+        "monitor_db_enabled": monitoring.MONITOR_DB_ENABLED,
         "role": account["role"],
     }
 
@@ -115,8 +236,18 @@ async def monitor_ram_trim(account: dict = Depends(require_monitor_auth)):
         True,
         _clear_all_caches,
     )
+    await _close_idle_http_sessions()
     monitoring.activity_event(f"Manual RAM trim triggered by {account['username']}.", "INFO")
     return result
+
+
+@app.get("/monitor/data")
+async def monitor_data(account: dict = Depends(require_monitor_auth), limit: int = 50):
+    safe_limit = max(10, min(int(limit), 100))
+    data = monitoring.snapshot(limit=safe_limit)
+    data["role"] = account["role"]
+    data["memory"] = ram_manager.get_memory_snapshot()
+    return data
 
 
 @app.post("/monitor/clear")
@@ -124,79 +255,73 @@ async def monitor_clear(account: dict = Depends(require_monitor_auth)):
     if account["role"] != "owner":
         raise HTTPException(status_code=403, detail="Owner access required.")
     count = monitoring.clear_logs()
-    monitoring.activity_event(f"Monitoring logs cleared by dashboard owner {account['username']}.", "WARNING")
     return {"ok": True, "deleted": count}
-
-
-@app.get("/monitor/export")
-async def monitor_export(account: dict = Depends(require_monitor_auth)):
-    if account["role"] != "owner":
-        raise HTTPException(status_code=403, detail="Owner access required.")
-    payload = monitoring.snapshot(limit=1000)
-    payload["exported_at"] = datetime.now(timezone.utc).isoformat()
-    return Response(content=json.dumps(payload, ensure_ascii=False, indent=2), media_type="application/json", headers={"Content-Disposition": "attachment; filename=muichiro-monitor-logs.json"})
-
-
-@app.get("/health")
-async def health():
-    # Liveness endpoint: keep Render's process check independent from a
-    # temporary Neon outage so Render does not restart-loop the bot.
-    return {"status": "alive"}
-
-
-@app.get("/health/database")
-async def database_health():
-    from core.database import health_check, get_status
-
-    healthy = health_check()
-    status = get_status()
-    from core.emergency_journal import get_status as get_journal_status
-    journal_status = get_journal_status()
-    # Keep internal connection errors private; this endpoint is public for
-    # operational health checks and must not expose connection details.
-    return JSONResponse(
-        status_code=200 if healthy else 503,
-        content={
-            "status": "connected" if healthy else "degraded",
-            "backend": status.get("backend"),
-            "generation": status.get("generation"),
-            "emergency_journal_configured": journal_status.get("configured", False),
-        },
-    )
 
 
 @app.post("/telegram")
 async def telegram_webhook(
     request: Request,
-    x_telegram_bot_api_secret_token: str | None = Header(
-        default=None
-    )
+    x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ):
+    if WEBHOOK_SECRET and x_telegram_bot_api_secret_token != WEBHOOK_SECRET:
+        raise HTTPException(status_code=403, detail="Forbidden")
 
-    if WEBHOOK_SECRET:
-        if x_telegram_bot_api_secret_token != WEBHOOK_SECRET:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden"
-            )
+    if ptb_app is None:
+        return JSONResponse(status_code=503, content={"ok": False, "error": "starting"})
 
-    data = await request.json()
+    # Reject oversized payloads before parsing JSON into RAM.
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_WEBHOOK_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="Payload too large")
+        except ValueError:
+            pass
+
+    body = await request.body()
+    if len(body) > MAX_WEBHOOK_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Payload too large")
+
+    try:
+        data = json.loads(body)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON")
+
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid update payload")
+
+    # Drop duplicate Telegram retries and stale commands from before restart.
+    if _is_duplicate_update(data.get("update_id")):
+        _webhook_stats["ignored_duplicate"] += 1
+        return {"ok": True, "ignored": "duplicate"}
+
+    if _is_stale_update(data):
+        _webhook_stats["ignored_stale"] += 1
+        return {"ok": True, "ignored": "stale"}
+
+    # Backpressure guard: prevent update_queue from growing unbounded in RAM.
+    if ptb_app.update_queue.qsize() >= UPDATE_QUEUE_MAXSIZE:
+        _webhook_stats["ignored_backpressure"] += 1
+        return {"ok": True, "ignored": "backpressure"}
 
     update = Update.de_json(data, ptb_app.bot)
-    summary = monitoring.describe_update(update)
-    if summary:
-        monitoring.activity_event(summary)
-    else:
-        monitoring.activity_event("Received Telegram update (no user/chat metadata available).")
+    if monitoring.MONITOR_DB_ENABLED:
+        summary = monitoring.describe_update(update)
+        if summary:
+            monitoring.activity_event(summary)
 
+    _webhook_stats["accepted"] += 1
     await ptb_app.update_queue.put(update)
-
     return {"ok": True}
+
 
 @app.on_event("startup")
 async def startup():
+    global ptb_app, _service_boot_wall, _service_boot_mono
 
-    global ptb_app
+    _service_boot_wall = time.time()
+    _service_boot_mono = time.monotonic()
+    _seen_update_ids.clear()
 
     monitoring.install_render_capture()
     monitoring.activity_event("Muichiro service startup beginning.")
@@ -209,25 +334,15 @@ async def startup():
     if cleaned["removed_files"]:
         print(f"🧹 Cleaned {cleaned['removed_files']} orphaned temp file(s) ({cleaned['freed_mb']} MB)")
 
-    # Build bot application and all handlers
+    # Build bot application and all handlers.
     ptb_app = bot.main()
-
     print("Bot application created ✅")
-    monitoring.activity_event("Telegram bot application created.")
 
-    # Initialize PTB
     await ptb_app.initialize()
-
-    # Start PTB update processing
     await ptb_app.start()
-
     print("PTB application started ✅")
-    monitoring.activity_event("Telegram update processing started.")
 
-    # Start the separate MTProto user-session client used for voice-chat
-    # playback (and reused by moderation/tagall to avoid duplicate sessions).
-    # Degrade gracefully if credentials are missing or Telegram rejects login
-    # so the web service and non-VC bot commands stay online.
+    # Start the separate MTProto user-session client used for voice-chat playback.
     try:
         api_id = int(os.environ.get("API_ID", "0"))
     except ValueError:
@@ -247,17 +362,18 @@ async def startup():
             lambda chat_id, status: on_chat_update(chat_id, status, ptb_app.bot)
         )
         print("Music VC layer started ✅")
-        monitoring.activity_event("Music voice-chat layer started.")
     except Exception as exc:
         music_runtime.voice = None
         print(f"⚠️ Music VC layer disabled at startup: {type(exc).__name__}: {exc}")
-        monitoring.activity_event(f"Music voice-chat layer unavailable: {type(exc).__name__}", "WARNING")
 
     # Background RAM watchdog & optional Render free-tier keep-alive loop.
     _background_tasks.clear()
     _background_tasks.append(
         asyncio.create_task(
-            ram_manager.memory_watchdog_loop(clear_caches_cb=_clear_all_caches),
+            ram_manager.memory_watchdog_loop(
+                clear_caches_cb=_clear_all_caches,
+                critical_async_cb=_close_idle_http_sessions,
+            ),
             name="muichiro-ram-watchdog",
         )
     )
@@ -269,40 +385,44 @@ async def startup():
             )
         )
 
-    await initialize_demon_hunt (ptb_app)
+    await initialize_demon_hunt(ptb_app)
     print("Demon hunt ready")
-    monitoring.activity_event("Demon hunt subsystem ready.")
+
+    # Trim startup imports/temporary allocations before serving traffic.
+    startup_trim = await asyncio.to_thread(ram_manager.trim_memory, "startup", False, None)
+    print(f"🧠 Post-startup RAM: {startup_trim['after_mb']} / {ram_manager.RAM_LIMIT_MB} MB")
 
     if not WEBHOOK_URL:
         print("⚠️ WEBHOOK_URL not configured.")
-        print("🌐 Local webhook server is running.")
+        print("🌐 Local webhook server is running (JSON-only mode).")
         return
 
-    webhook_endpoint = (
-        WEBHOOK_URL.rstrip("/")
-        + "/telegram"
-    )
+    webhook_endpoint = WEBHOOK_URL.rstrip("/") + "/telegram"
 
     await ptb_app.bot.set_webhook(
         url=webhook_endpoint,
         allowed_updates=Update.ALL_TYPES,
-        secret_token=WEBHOOK_SECRET
+        secret_token=WEBHOOK_SECRET,
+        drop_pending_updates=DROP_PENDING_UPDATES_ON_BOOT,
     )
 
     print("====================================")
-    print("🌐 MUICHIRO WEBHOOK STARTED")
+    print("🌐 MUICHIRO WEBHOOK STARTED (LITE)")
     print("====================================")
     print(f"Webhook: {webhook_endpoint}")
-    print("Bot: Muichiro")
+    print(
+        f"Drop pending on boot: {DROP_PENDING_UPDATES_ON_BOOT} | "
+        f"Ignore old updates: {IGNORE_OLD_UPDATES} (grace={OLD_UPDATE_GRACE_SECONDS}s, max_age={MAX_UPDATE_AGE_SECONDS}s)"
+    )
+    print("Web UI: DISABLED (JSON-only low-RAM mode)")
     print("Status: ONLINE ✅")
     print("====================================")
 
+
 @app.on_event("shutdown")
 async def shutdown():
-
     global ptb_app
 
-    monitoring.activity_event("Muichiro service shutdown requested.", "WARNING")
     print("🛑 PTB application shutting down...")
 
     for task in list(_background_tasks):
@@ -339,5 +459,6 @@ async def shutdown():
         except Exception as e:
             print(f"⚠️ PTB shutdown error: {e}")
 
+    monitoring.close_connection()
+    _seen_update_ids.clear()
     print("✅ PTB application shutdown complete.")
-    monitoring.activity_event("Telegram bot application shutdown complete.")

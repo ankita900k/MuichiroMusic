@@ -5,7 +5,8 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONMALLOC=malloc \
     MALLOC_ARENA_MAX=2 \
-    MALLOC_TRIM_THRESHOLD_=65536
+    MALLOC_TRIM_THRESHOLD_=65536 \
+    MALLOC_MMAP_THRESHOLD_=65536
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -22,4 +23,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-CMD ["sh", "-c", "uvicorn webhook:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 64"]
+CMD ["sh", "-c", "uvicorn webhook:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 32 --timeout-keep-alive 5"]

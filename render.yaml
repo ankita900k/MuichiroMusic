@@ -12,6 +12,24 @@ services:
         value: "1"
       - key: MALLOC_ARENA_MAX
         value: "2"
+      - key: MALLOC_TRIM_THRESHOLD_
+        value: "65536"
+      - key: MALLOC_MMAP_THRESHOLD_
+        value: "65536"
+      - key: MONITOR_DB_ENABLED
+        value: "0"
+      - key: DROP_PENDING_UPDATES_ON_BOOT
+        value: "1"
+      - key: IGNORE_OLD_UPDATES
+        value: "1"
+      - key: OLD_UPDATE_GRACE_SECONDS
+        value: "10"
+      - key: MAX_UPDATE_AGE_SECONDS
+        value: "600"
+      - key: UPDATE_DEDUP_SIZE
+        value: "500"
+      - key: UPDATE_QUEUE_MAXSIZE
+        value: "100"
       - key: RAM_LIMIT_MB
         value: "512"
       - key: RAM_WARN_MB
@@ -29,7 +47,7 @@ services:
       - key: MAX_DOWNLOAD_MB
         value: "80"
       - key: GC_INTERVAL_SECONDS
-        value: "120"
+        value: "90"
       - key: WATCHDOG_PRESSURE_INTERVAL
         value: "45"
       - key: FFMPEG_THREADS
@@ -37,7 +55,7 @@ services:
       - key: MUSIC_TRACKER_INTERVAL
         value: "5"
       - key: MONITOR_MAX_ENTRIES
-        value: "1000"
+        value: "200"
       # Optional Render free-tier keep-alive (like VishalMusic):
       # set to your service URL (e.g. https://muichiro-allinone.onrender.com)
       - key: KEEPALIVE_URL

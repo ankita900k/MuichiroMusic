@@ -4,7 +4,7 @@ Builds the python-telegram-bot Application and registers all command,
 message, callback, chat-member, maintenance-guard, and error handlers.
 """
 
-# Authorised by NyxLucianX02
+# Authorised by NyxLuciferX02
 
 import os
 

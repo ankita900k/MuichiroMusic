@@ -52,7 +52,7 @@ YTDLP_TIMEOUT = _env_int("YTDLP_TIMEOUT", 25, 5)
 YOUTUBE_META_TTL = _env_int("YOUTUBE_META_TTL", 600, 30)
 YOUTUBE_META_MAX = _env_int("YOUTUBE_META_MAX", 192, 16)
 
-GC_INTERVAL_SECONDS = _env_int("GC_INTERVAL_SECONDS", 120, 30)
+GC_INTERVAL_SECONDS = _env_int("GC_INTERVAL_SECONDS", 90, 30)
 WATCHDOG_PRESSURE_INTERVAL = _env_int("WATCHDOG_PRESSURE_INTERVAL", 45, 15)
 TRIM_DEBOUNCE_SECONDS = _env_float("TRIM_DEBOUNCE_SECONDS", 10.0, 1.0)
 TEMP_FILE_MAX_AGE_SECONDS = _env_int("TEMP_FILE_MAX_AGE_SECONDS", 1200, 60)
@@ -177,6 +177,7 @@ def get_memory_snapshot() -> dict[str, Any]:
         "temp_files": temp_files,
         "temp_mb": temp_mb,
         "gc_counts": gc.get_count(),
+        "gc_collections": tuple(s.get("collections", 0) for s in gc.get_stats()),
     }
 
 
@@ -265,17 +266,17 @@ def _active_media_paths(extra_protected: Iterable[str] | None = None) -> set[str
                     protected.add(str(Path(item).resolve()))
                 except OSError:
                     protected.add(str(item))
-    try:
-        from music.manager import player_manager
-
-        for item in player_manager.active_media_paths():
-            if item:
-                try:
-                    protected.add(str(Path(item).resolve()))
-                except OSError:
-                    protected.add(str(item))
-    except Exception:
-        pass
+    music_manager = sys.modules.get("music.manager")
+    if music_manager is not None:
+        try:
+            for item in music_manager.player_manager.active_media_paths():
+                if item:
+                    try:
+                        protected.add(str(Path(item).resolve()))
+                    except OSError:
+                        protected.add(str(item))
+        except Exception:
+            pass
     return protected
 
 
@@ -366,12 +367,163 @@ def _malloc_trim() -> bool:
         return False
 
 
+def _cleanup_stale_in_memory_state(aggressive: bool = False) -> dict[str, int]:
+    """Prune expired caches, finished tasks, and idle per-chat locks safely.
+
+    Uses sys.modules lookups so RAM trimming never imports heavy modules that
+    aren't already loaded in memory.
+    """
+    now_wall = time.time()
+    now_mono = time.monotonic()
+    stats = {
+        "expired_hunt_entries": 0,
+        "done_hunt_tasks": 0,
+        "idle_locks": 0,
+        "expired_caches": 0,
+        "uno_orphans": 0,
+    }
+
+    # 1. Demon Slayer Hunt: expired cooldowns and completed background tasks.
+    dh = sys.modules.get("features.demonslayer_hunt")
+    if dh is not None:
+        try:
+            expired_cids = [
+                cid for cid, exp in list(dh.RECENTLY_ENDED.items())
+                if isinstance(exp, (int, float)) and exp < now_wall
+            ]
+            for cid in expired_cids:
+                dh.RECENTLY_ENDED.pop(cid, None)
+            stats["expired_hunt_entries"] = len(expired_cids)
+
+            done_tasks = [
+                cid for cid, task in list(dh.hunt_tasks.items())
+                if task is None or (hasattr(task, "done") and task.done())
+            ]
+            for cid in done_tasks:
+                dh.hunt_tasks.pop(cid, None)
+            stats["done_hunt_tasks"] = len(done_tasks)
+        except Exception:
+            pass
+
+    # 2. TagAll: unlocked locks for chats where TagAll is no longer running.
+    tagall_mod = sys.modules.get("handlers.tagall")
+    if tagall_mod is not None:
+        try:
+            for cid, lock in list(tagall_mod.tagall_locks.items()):
+                if not tagall_mod.tagall_running.get(cid) and not lock.locked():
+                    tagall_mod.tagall_locks.pop(cid, None)
+                    stats["idle_locks"] += 1
+        except Exception:
+            pass
+
+    # 3. Music assistant join locks: remove unlocked locks for inactive chats.
+    music_handlers = sys.modules.get("music.handlers")
+    music_manager = sys.modules.get("music.manager")
+    if music_handlers is not None and music_manager is not None:
+        try:
+            active_ids = {int(cid) for cid in music_manager.player_manager.active_chats()}
+            for cid, lock in list(music_handlers._assistant_join_locks.items()):
+                if int(cid) not in active_ids and not lock.locked():
+                    music_handlers._assistant_join_locks.pop(cid, None)
+                    stats["idle_locks"] += 1
+        except Exception:
+            pass
+
+    # 4. Owner settings TTL cache.
+    owner_settings = sys.modules.get("core.owner_settings")
+    if owner_settings is not None:
+        try:
+            if aggressive:
+                stats["expired_caches"] += len(owner_settings._cache)
+                owner_settings._cache.clear()
+            else:
+                expired_keys = [
+                    k for k, (exp, _) in list(owner_settings._cache.items())
+                    if now_mono >= exp
+                ]
+                for k in expired_keys:
+                    owner_settings._cache.pop(k, None)
+                stats["expired_caches"] += len(expired_keys)
+        except Exception:
+            pass
+
+    # 5. AutoPlay status cache (bound to 256) and expired Groq model cooldowns.
+    autoplay = sys.modules.get("music.autoplay")
+    if autoplay is not None:
+        try:
+            expired_status = [
+                cid for cid, (exp, _) in list(autoplay._status_cache.items())
+                if now_mono >= exp
+            ]
+            for cid in expired_status:
+                autoplay._status_cache.pop(cid, None)
+            if len(autoplay._status_cache) > 256:
+                overflow = len(autoplay._status_cache) - 256
+                for cid in list(autoplay._status_cache.keys())[:overflow]:
+                    autoplay._status_cache.pop(cid, None)
+            stats["expired_caches"] += len(expired_status)
+
+            expired_cd = [
+                model for model, exp in list(autoplay._GROQ_MODEL_COOLDOWNS.items())
+                if now_mono >= exp
+            ]
+            for model in expired_cd:
+                autoplay._GROQ_MODEL_COOLDOWNS.pop(model, None)
+            stats["expired_caches"] += len(expired_cd)
+        except Exception:
+            pass
+
+    # 6. Utilities sticker cache (expired or aggressive trim).
+    utilities = sys.modules.get("handlers.utilities")
+    if utilities is not None:
+        try:
+            if utilities._cached_stickers and (
+                aggressive or now_mono >= utilities._cached_stickers_until
+            ):
+                utilities._cached_stickers.clear()
+                utilities._cached_stickers_until = 0.0
+                stats["expired_caches"] += 1
+        except Exception:
+            pass
+
+    # 7. Games points in-memory fallback dict (PostgreSQL is source of truth).
+    if aggressive:
+        game_points = sys.modules.get("games.points")
+        if game_points is not None:
+            try:
+                for bucket in game_points._mem_store.values():
+                    stats["expired_caches"] += len(bucket)
+                    bucket.clear()
+            except Exception:
+                pass
+
+    # 8. Inline UNO: remove orphaned player_games refs and expired recent_inline.
+    uno_engine = sys.modules.get("games.uno.engine")
+    if uno_engine is not None:
+        try:
+            for uid, game in list(uno_engine.player_games.items()):
+                if uno_engine.games.get(getattr(game, "chat_id", None)) is not game or getattr(game, "closed", False):
+                    uno_engine.player_games.pop(uid, None)
+                    stats["uno_orphans"] += 1
+            for game in list(uno_engine.games.values()):
+                stale_inline = [
+                    uid for uid, (exp, _) in list(getattr(game, "recent_inline", {}).items())
+                    if now_mono - exp > 120.0
+                ]
+                for uid in stale_inline:
+                    game.recent_inline.pop(uid, None)
+        except Exception:
+            pass
+
+    return stats
+
+
 def trim_memory(
     reason: str = "scheduled",
     aggressive: bool = False,
     clear_caches_cb: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Run Python GC, optional glibc heap trim, idle player eviction, and temp cleanup."""
+    """Run Python GC, stale-state pruning, glibc heap trim, idle player eviction, and temp cleanup."""
     before_mb = get_memory_mb()
     if aggressive and clear_caches_cb is not None:
         try:
@@ -381,19 +533,23 @@ def trim_memory(
 
     idle_evicted = 0
     autoplay_evicted = 0
-    try:
-        from music.manager import player_manager
-
-        idle_evicted = player_manager.cleanup_idle_chats()
+    music_manager = sys.modules.get("music.manager")
+    if music_manager is not None:
         try:
-            from music.autoplay import evict_inactive_chats
-
-            active_ids = {int(cid) for cid in player_manager.active_chats()}
-            autoplay_evicted = evict_inactive_chats(active_ids)
+            pm = music_manager.player_manager
+            idle_evicted = pm.cleanup_idle_chats()
+            autoplay = sys.modules.get("music.autoplay")
+            if autoplay is not None:
+                try:
+                    active_ids = {int(cid) for cid in pm.active_chats()}
+                    autoplay_evicted = autoplay.evict_inactive_chats(active_ids)
+                except Exception:
+                    pass
         except Exception:
             pass
-    except Exception:
-        pass
+
+    state_pruned = _cleanup_stale_in_memory_state(aggressive=aggressive)
+    total_state_pruned = sum(state_pruned.values())
 
     temp_result = cleanup_stale_temp_files(
         max_age_seconds=300 if aggressive else TEMP_FILE_MAX_AGE_SECONDS
@@ -405,9 +561,15 @@ def trim_memory(
     trimmed = _malloc_trim()
     after_mb = get_memory_mb()
 
-    if aggressive or temp_result["removed_files"] > 0 or idle_evicted > 0 or autoplay_evicted > 0:
+    if (
+        aggressive
+        or temp_result["removed_files"] > 0
+        or idle_evicted > 0
+        or autoplay_evicted > 0
+        or total_state_pruned > 0
+    ):
         log.info(
-            "RAM trim (%s): %.1f -> %.1f MB | gc=%d | glibc_trim=%s | idle_evicted=%d | ap_evicted=%d | temp_removed=%d (%.2f MB)",
+            "RAM trim (%s): %.1f -> %.1f MB | gc=%d | glibc_trim=%s | idle_evicted=%d | ap_evicted=%d | pruned=%d | temp_removed=%d (%.2f MB)",
             reason,
             before_mb,
             after_mb,
@@ -415,6 +577,7 @@ def trim_memory(
             trimmed,
             idle_evicted,
             autoplay_evicted,
+            total_state_pruned,
             temp_result["removed_files"],
             temp_result["freed_mb"],
         )
@@ -427,6 +590,7 @@ def trim_memory(
         "glibc_trimmed": trimmed,
         "idle_evicted": idle_evicted,
         "autoplay_evicted": autoplay_evicted,
+        "state_pruned": state_pruned,
         **temp_result,
     }
 
@@ -434,6 +598,7 @@ def trim_memory(
 async def memory_watchdog_loop(
     interval_seconds: int | None = None,
     clear_caches_cb: Callable[[], None] | None = None,
+    critical_async_cb: Callable[[], Any] | None = None,
 ) -> None:
     """Adaptive GC/temp cleanup and RSS watchdog tuned for Render free tier."""
     base_interval = max(30, interval_seconds or GC_INTERVAL_SECONDS)
@@ -461,6 +626,16 @@ async def memory_watchdog_loop(
                 aggressive,
                 clear_caches_cb,
             )
+            if result["after_mb"] >= RAM_CRITICAL_MB and critical_async_cb is not None:
+                try:
+                    maybe_coro = critical_async_cb()
+                    if asyncio.iscoroutine(maybe_coro):
+                        await maybe_coro
+                except Exception:
+                    pass
+                await asyncio.to_thread(gc.collect)
+                await asyncio.to_thread(_malloc_trim)
+                result["after_mb"] = get_memory_mb()
             # Wake up sooner whenever RSS stays elevated.
             next_sleep = (
                 WATCHDOG_PRESSURE_INTERVAL
