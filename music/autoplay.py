@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from datetime import datetime, timezone
+import html
 import json
 import logging
 import os
@@ -1188,21 +1189,34 @@ def schedule_musicapi_event(
 # ── Search providers (YouTube Data API v3 first, yt-dlp fallback) ───────────
 
 async def _search_youtube_api(query: str, limit: int = 8) -> list[dict[str, Any]]:
-    key = (os.getenv("YOUTUBE_API_KEY") or "").strip()
-    if not key:
+    from .downloader import (
+        _get_http_session,
+        _handle_youtube_api_error,
+        _pick_snippet_thumbnail,
+        _youtube_thumbnail_url,
+        get_youtube_api_key,
+        is_youtube_api_available,
+    )
+
+    if not is_youtube_api_available():
         return []
-    from .downloader import _get_http_session
+    key = get_youtube_api_key()
 
     timeout = aiohttp.ClientTimeout(total=10, connect=4, sock_read=6)
-    params = {
+    params: dict[str, str] = {
         "part": "snippet",
         "type": "video",
-        "videoCategoryId": "10",  # Music category (durations verified via videos.list below)
         "maxResults": str(min(10, limit)),
         "q": query,
         "key": key,
-        "regionCode": os.getenv("YOUTUBE_REGION_CODE", "IN"),
     }
+    region_code = (os.getenv("YOUTUBE_REGION_CODE", "IN") or "").strip()
+    if region_code:
+        params["regionCode"] = region_code
+    category_id = (os.getenv("YOUTUBE_CATEGORY_ID") or "").strip()
+    if category_id:
+        params["videoCategoryId"] = category_id
+
     try:
         session = await _get_http_session()
         async with session.get(
@@ -1211,6 +1225,7 @@ async def _search_youtube_api(query: str, limit: int = 8) -> list[dict[str, Any]
             timeout=timeout,
         ) as resp:
             if resp.status != 200:
+                await _handle_youtube_api_error(resp, "autoplay search.list")
                 return []
             payload = await resp.json(content_type=None)
         items = payload.get("items") or []
@@ -1219,7 +1234,7 @@ async def _search_youtube_api(query: str, limit: int = 8) -> list[dict[str, Any]
         for item in items:
             vid = (item.get("id") or {}).get("videoId")
             snippet = item.get("snippet") or {}
-            title = snippet.get("title")
+            title = html.unescape(str(snippet.get("title") or "")).strip()
             if not vid or not title:
                 continue
             if snippet.get("liveBroadcastContent") in {"live", "upcoming"}:
@@ -1228,7 +1243,8 @@ async def _search_youtube_api(query: str, limit: int = 8) -> list[dict[str, Any]
                 {
                     "id": vid,
                     "title": title,
-                    "channel": snippet.get("channelTitle") or "",
+                    "channel": html.unescape(str(snippet.get("channelTitle") or "")).strip(),
+                    "thumbnail": _pick_snippet_thumbnail(snippet) or _youtube_thumbnail_url(vid),
                     "duration": 0,
                     "url": f"https://www.youtube.com/watch?v={vid}",
                 }
@@ -1253,6 +1269,8 @@ async def _search_youtube_api(query: str, limit: int = 8) -> list[dict[str, Any]
                         iso = (ditem.get("contentDetails") or {}).get("duration")
                         if dvid and iso:
                             durations[str(dvid)] = _parse_iso8601_duration(iso)
+                else:
+                    await _handle_youtube_api_error(dresp, "autoplay videos.list")
         except Exception as exc:
             log.debug("AutoPlay YouTube API duration enrichment skipped: %s", type(exc).__name__)
 

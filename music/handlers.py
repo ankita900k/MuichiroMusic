@@ -18,9 +18,11 @@ from pytgcalls.types import ChatUpdate
 from . import runtime
 from .downloader import (
     _get_http_session,
+    _youtube_thumbnail_url,
     cleanup_media,
     clear_metadata_cache,
     download_audio,
+    get_youtube_api_key,
     normalize_song_query,
     resolve,
     resolve_youtube_metadata,
@@ -309,7 +311,12 @@ async def _send_now_playing(bot, chat_id, state, replace_message=None, reuse_car
         except Exception:
             state.card_file_id = None
 
-    thumb = await _download_thumbnail(state.current.thumbnail if state.current else None)
+    thumb_url = (
+        (state.current.thumbnail or _youtube_thumbnail_url(state.current.video_id))
+        if state.current
+        else None
+    )
+    thumb = await _download_thumbnail(thumb_url)
     thumb_path = None
     card_path = None
     try:
@@ -417,11 +424,13 @@ async def musicconnection_command(update, context):
     if not context.args or context.args[0].lower() != "annie":
         current = get_music_provider()
         key_ok = "✅ Configured" if os.getenv("ANNIE_API_KEY", "").strip() else "❌ Missing"
+        yt_ok = "✅ Configured" if get_youtube_api_key() else "⚠️ Missing (yt-dlp/oEmbed fallback)"
         groq_ok = "✅ Configured" if music_autoplay.is_groq_configured() else "⚠️ Missing (YouTube fallback)"
         await message.reply_text(
             "🎧 <b>Global Music Connection</b>\n\n"
             f"Current source: <b>{current.upper()}</b>\n"
             f"• Annie API Key: {key_ok}\n"
+            f"• YouTube Data API: {yt_ok}\n"
             f"• Groq AI AutoPlay: {groq_ok}\n\n"
             "Use <code>/musicconnection annie</code> to confirm Annie as the global source.",
             parse_mode=ParseMode.HTML,
@@ -708,7 +717,7 @@ async def _send_audio(update, track: Track):
                 track.duration = max(1, int(round(float(probe.stdout.strip()))))
             except Exception:
                 log.debug("Could not probe duration for /audio track", exc_info=True)
-        thumb = await _download_thumbnail(track.thumbnail)
+        thumb = await _download_thumbnail(track.thumbnail or _youtube_thumbnail_url(track.video_id))
         audio_kwargs = {}
         if thumb:
             thumb.seek(0)
@@ -840,7 +849,7 @@ async def _resolve_autoplay_track(chat_id: int, old: Track | None) -> Track | No
                 requested_name="✨ AutoPlay",
                 source_url=final_url,
                 artist=final_artist,
-                thumbnail=info.get("thumbnail"),
+                thumbnail=info.get("thumbnail") or candidate.get("thumbnail"),
                 duration=info.get("duration") or (cand_dur or None),
                 source_stream_url=info.get("stream_url"),
                 video_id=info.get("id") or cand_id,
