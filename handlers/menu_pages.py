@@ -189,10 +189,11 @@ and plays a fresh, similar non-repeated track!
       🛡️ <b>𝐆𝐂 𝐌𝐚𝐧𝐚𝐠𝐞𝐦𝐞𝐧𝐭</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-🔨 <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧</b> — Ban, Mute, Unban, Unmute
-👮 <b>𝐀𝐝𝐦𝐢𝐧 𝐓𝐨𝐨𝐥𝐬</b> — Promote, Demote, TagAll
-🧟 <b>𝐙𝐨𝐦𝐛𝐢𝐞 𝐂𝐥𝐞𝐚𝐧𝐞𝐫</b> — Remove deleted accounts
-👋 <b>𝐖𝐞𝐥𝐜𝐨𝐦𝐞</b> — Custom welcome cards &amp; toggle
+🔨 <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧 &amp; 𝐖𝐚𝐫𝐧𝐬</b> — Ban, Kick, Mute, Warn, Purge
+🛡️ <b>𝐏𝐫𝐨𝐭𝐞𝐜𝐭𝐢𝐨𝐧</b> — Locks, Blocklist, Flood, Anti-Raid
+📝 <b>𝐅𝐢𝐥𝐭𝐞𝐫𝐬 &amp; 𝐍𝐨𝐭𝐞𝐬</b> — Filters, Notes, Rules, Disable
+👋 <b>𝐆𝐫𝐞𝐞𝐭𝐢𝐧𝐠𝐬 &amp; 𝐂𝐚𝐩𝐭𝐜𝐡𝐚</b> — Welcome, Goodbye, Captcha
+🌐 <b>𝐅𝐞𝐝𝐬 &amp; 𝐁𝐚𝐜𝐤𝐮𝐩𝐬</b> — Feds, Logs, Approvals, Export
 
 ━━━━━━━━━━━━━━━━━━━━
 ✨ <i>Select a section below.</i>
@@ -200,13 +201,18 @@ and plays a fresh, similar non-repeated track!
         'buttons': [
             [
                 {'text': '🔨 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧', 'callback_data': 'help_gc_moderation', 'style': 'primary'},
-                {'text': '🧟 𝐙𝐨𝐦𝐛𝐢𝐞𝐬', 'callback_data': 'help_gc_zombies', 'style': 'success'},
+                {'text': '🛡️ 𝐏𝐫𝐨𝐭𝐞𝐜𝐭𝐢𝐨𝐧', 'callback_data': 'help_gc_protection', 'style': 'primary'},
+            ],
+            [
+                {'text': '📝 𝐅𝐢𝐥𝐭𝐞𝐫𝐬 & 𝐍𝐨𝐭𝐞𝐬', 'callback_data': 'help_gc_content', 'style': 'primary'},
+                {'text': '👋 𝐖𝐞𝐥𝐜𝐨𝐦𝐞 & 𝐂𝐚𝐩𝐭𝐜𝐡𝐚', 'callback_data': 'help_gc_welcome', 'style': 'primary'},
             ],
             [
                 {'text': '👮 𝐀𝐝𝐦𝐢𝐧 𝐓𝐨𝐨𝐥𝐬', 'callback_data': 'help_gc_admin', 'style': 'primary'},
-                {'text': '👋 𝐖𝐞𝐥𝐜𝐨𝐦𝐞', 'callback_data': 'help_gc_welcome', 'style': 'primary'},
+                {'text': '🌐 𝐅𝐞𝐝𝐬 & 𝐁𝐚𝐜𝐤𝐮𝐩', 'callback_data': 'help_gc_feds', 'style': 'primary'},
             ],
             [
+                {'text': '🧟 𝐙𝐨𝐦𝐛𝐢𝐞𝐬', 'callback_data': 'help_gc_zombies', 'style': 'success'},
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
             ],
         ],
@@ -214,16 +220,66 @@ and plays a fresh, similar non-repeated track!
     'help_gc_moderation': {
         'caption': """
 ╭━━━━━━━━━━━━━━━━━━━━╮
-        🔨 <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧</b>
+        🔨 <b>𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐢𝐨𝐧 &amp; 𝐖𝐚𝐫𝐧𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-• <code>/ban</code> — Ban a member
-• <code>/unban</code> — Remove a member's ban
-• <code>/mute</code> — Mute a member
-• <code>/unmute</code> — Unmute a member
+• <code>/ban</code> • <code>/tban</code> • <code>/unban</code> • <code>/kick</code>
+• <code>/mute</code> • <code>/tmute</code> • <code>/unmute</code>
+• <code>/warn</code> • <code>/warns</code> • <code>/rmwarn</code> • <code>/resetallwarns</code>
+• <code>/warnings</code> • <code>/warnmode</code> • <code>/warnlimit</code> • <code>/warntime</code>
+• <code>/del</code> • <code>/purge</code> • <code>/pin</code> • <code>/unpin</code>
+• <code>/approve</code> • <code>/unapprove</code> • <code>/approved</code> • <code>/approval</code>
 
 ━━━━━━━━━━━━━━━━━━━━
-🔐 <b>Admins Only</b> • Works via reply, ID or @username
+🔐 <b>Admins Only</b> • Reply, ID, or @username
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
+        ],
+    },
+    'help_gc_protection': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+        🛡️ <b>𝐏𝐫𝐨𝐭𝐞𝐜𝐭𝐢𝐨𝐧</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+🔒 <b>Locks:</b> <code>/lock</code> • <code>/unlock</code> • <code>/locks</code> • <code>/lockwarns</code>
+✅ <b>Allowlist:</b> <code>/allowlist</code> • <code>/rmallowlist</code>
+🚫 <b>Blocklist:</b> <code>/addblocklist</code> • <code>/unblocklist</code> • <code>/blocklist</code> • <code>/blocklistmode</code> • <code>/blocklistdelete</code>
+🌊 <b>Flood:</b> <code>/flood</code> • <code>/setflood</code> • <code>/setfloodtimer</code> • <code>/floodmode</code> • <code>/clearflood</code>
+🚨 <b>Anti-Raid:</b> <code>/antiraid</code> • <code>/raidmode</code> • <code>/raidtime</code> • <code>/autoantiraid</code>
+🧹 <b>Cleaners:</b> <code>/cleanservice</code> • <code>/cleancommand</code> • <code>/antichannelpin</code> • <code>/cleanlinked</code>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
+        ],
+    },
+    'help_gc_content': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+      📝 <b>𝐅𝐢𝐥𝐭𝐞𝐫𝐬, 𝐍𝐨𝐭𝐞𝐬 &amp; 𝐑𝐮𝐥𝐞𝐬</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+🗂 <b>Filters:</b> <code>/filter</code> • <code>/stopfilter</code> • <code>/stopall</code> • <code>/filters</code>
+<i>(Note: /stop stays reserved for Music)</i>
+
+📝 <b>Notes:</b> <code>/save</code> • <code>/get</code> • <code>#name</code> • <code>/notes</code> • <code>/clear</code> • <code>/clearall</code> • <code>/privatenotes</code>
+📜 <b>Rules:</b> <code>/rules</code> • <code>/setrules</code> • <code>/resetrules</code> • <code>/privaterules</code> • <code>/setrulesbutton</code>
+⛔ <b>Disable:</b> <code>/disable</code> • <code>/enable</code> • <code>/disabled</code> • <code>/disabledel</code> • <code>/disableadmin</code>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
+        ],
+    },
+    'help_gc_feds': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+      🌐 <b>𝐅𝐞𝐝𝐬, 𝐋𝐨𝐠𝐬 &amp; 𝐁𝐚𝐜𝐤𝐮𝐩𝐬</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+🛡 <b>Feds:</b> <code>/newfed</code> • <code>/joinfed</code> • <code>/leavefed</code> • <code>/chatfed</code> • <code>/quietfed</code> • <code>/fban</code> • <code>/unfban</code>
+📋 <b>Logs &amp; Reports:</b> <code>/setlog</code> • <code>/logchannel</code> • <code>/log</code> • <code>/nolog</code> • <code>/reports</code>
+📦 <b>Backup &amp; Settings:</b> <code>/export</code> • <code>/import</code> • <code>/reset</code> • <code>/setlang</code> • <code>/limits</code>
 """,
         'buttons': [
             [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_gc', 'style': 'danger'}],
@@ -255,14 +311,9 @@ confirmation before safely removing them in batches.
         👮 <b>𝐀𝐝𝐦𝐢𝐧 𝐓𝐨𝐨𝐥𝐬</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-⭐ <b>Admin Management</b>
-• <code>/promote</code> — Promote a member
-• <code>/demote</code> — Remove admin rights
-• <code>/admins</code> — View group admins
-
-📢 <b>Mass Mention</b>
-• <code>/tagall</code> — Mention group members
-• <code>/stoptag</code> — Stop an active tagall
+⭐ <b>Admin:</b> <code>/promote</code> • <code>/demote</code> • <code>/admins</code> • <code>/adminlist</code> • <code>/admincache</code>
+⚙️ <b>Behavior:</b> <code>/anonadmin</code> • <code>/legacyadmin</code> • <code>/adminerror</code> • <code>/silentactions</code> • <code>/actiontopic</code> • <code>/bottobot</code>
+👤 <b>Info &amp; Tag:</b> <code>/info</code> • <code>/tagall</code> • <code>/stoptag</code>
 
 ━━━━━━━━━━━━━━━━━━━━
 🔐 <b>Admins Only</b>
@@ -274,20 +325,12 @@ confirmation before safely removing them in batches.
     'help_gc_welcome': {
         'caption': """
 ╭━━━━━━━━━━━━━━━━━━━━╮
-       👋 <b>𝐖𝐞𝐥𝐜𝐨𝐦𝐞 𝐒𝐲𝐬𝐭𝐞𝐦</b>
+    👋 <b>𝐖𝐞𝐥𝐜𝐨𝐦𝐞, 𝐆𝐨𝐨𝐝𝐛𝐲𝐞 &amp; 𝐂𝐚𝐩𝐭𝐜𝐡𝐚</b>
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
-• <code>/welcome</code> — View ON/OFF status &amp; live preview
-• <code>/welcome on|off</code> — Enable or disable welcomes
-• <code>/welcome reset</code> — Restore default card &amp; text
-• <code>/setwelcome</code> — Reply to text, photo, video or GIF
-
-<blockquote>
-<b>Variables:</b>
-<code>{mention}</code> • <code>{first}</code> • <code>{last}</code>
-<code>{fullname}</code> • <code>{username}</code> • <code>{user_id}</code>
-<code>{group}</code> • <code>{count}</code>
-</blockquote>
+• <code>/welcome</code> • <code>/welcome on|off</code> • <code>/setwelcome</code> • <code>/resetwelcome</code> • <code>/cleanwelcome</code>
+• <code>/goodbye on|off</code> • <code>/setgoodbye</code> • <code>/resetgoodbye</code>
+• <code>/captcha on|off</code> • <code>/captchamode button|math|text</code> • <code>/captchatime</code> • <code>/captchakick</code> • <code>/captcharules</code>
 
 ✨ Default welcomes send a personalized Muichiro card!
 🔐 <b>Admins Only</b>

@@ -759,6 +759,8 @@ async def welcome_new_members(
     except Exception:
         count = "?"
 
+    last_sent_id: int | None = None
+
     for user in members:
         if user.id == me.id:
             continue
@@ -777,7 +779,7 @@ async def welcome_new_members(
                     user.username,
                     user.id,
                 )
-                await _send_media(
+                sent = await _send_media(
                     context.bot,
                     chat.id,
                     "photo",
@@ -786,6 +788,8 @@ async def welcome_new_members(
                     keyboard,
                     is_file_path=True,
                 )
+                if sent:
+                    last_sent_id = sent.message_id
                 continue
             except Exception as exc:
                 log.warning(
@@ -805,7 +809,7 @@ async def welcome_new_members(
         if settings["has_custom_media"] and settings["file_id"]:
             try:
                 if len(welcome_text) <= CAPTION_LIMIT:
-                    await _send_media(
+                    sent = await _send_media(
                         context.bot,
                         chat.id,
                         settings["media_type"],
@@ -813,6 +817,8 @@ async def welcome_new_members(
                         welcome_text,
                         keyboard,
                     )
+                    if sent:
+                        last_sent_id = sent.message_id
                 else:
                     short_caption = (
                         f"🌫️ <b>Welcome to {escape(chat.title or 'this group')}, "
@@ -826,12 +832,16 @@ async def welcome_new_members(
                         short_caption[:CAPTION_LIMIT],
                         keyboard,
                     )
-                    await context.bot.send_message(
+                    sent2 = await context.bot.send_message(
                         chat_id=chat.id,
                         text=welcome_text[:4096],
                         parse_mode=ParseMode.HTML,
                         reply_to_message_id=sent.message_id if sent else None,
                     )
+                    if sent2:
+                        last_sent_id = sent2.message_id
+                    elif sent:
+                        last_sent_id = sent.message_id
                 continue
             except BadRequest as exc:
                 log.warning(
@@ -842,23 +852,29 @@ async def welcome_new_members(
 
         # Custom text welcome or graceful fallback
         try:
-            await context.bot.send_message(
+            sent = await context.bot.send_message(
                 chat_id=chat.id,
                 text=welcome_text[:4096],
                 parse_mode=ParseMode.HTML,
                 reply_markup=keyboard,
             )
+            if sent:
+                last_sent_id = sent.message_id
         except BadRequest as exc:
             log.warning(
                 "HTML welcome failed for chat=%s; falling back to plain text: %s",
                 chat.id,
                 exc,
             )
-            await context.bot.send_message(
+            sent = await context.bot.send_message(
                 chat_id=chat.id,
                 text=f"Welcome to {chat.title or 'the group'}, {user.full_name}!",
                 reply_markup=keyboard,
             )
+            if sent:
+                last_sent_id = sent.message_id
+
+    return last_sent_id
 
 
 # ==========================================================

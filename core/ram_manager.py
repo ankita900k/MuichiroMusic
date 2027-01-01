@@ -515,6 +515,16 @@ def _cleanup_stale_in_memory_state(aggressive: bool = False) -> dict[str, int]:
         except Exception:
             pass
 
+    # 9. GC Manager: prune flood trackers, join bursts, expired captchas & warns.
+    gc_mod = sys.modules.get("gc_manager")
+    if gc_mod is not None:
+        try:
+            stats["gc_pruned"] = int(gc_mod.prune_runtime_state() or 0)
+            if aggressive:
+                gc_mod.clear_caches()
+        except Exception:
+            pass
+
     return stats
 
 

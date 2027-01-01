@@ -29,9 +29,9 @@ from event_handlers.welcome import (
     debug_updates,
     setwelcome,
     welcome_callback,
-    welcome_new_members,
     welcome_toggle,
 )
+from gc_manager import register_gc_handlers
 from features.demonslayer_hunt import (
     balance_command,
     buy_command,
@@ -199,10 +199,6 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CommandHandler("setwelcome", setwelcome))
     application.add_handler(CommandHandler("welcome", welcome_toggle))
     application.add_handler(CallbackQueryHandler(welcome_callback, pattern=r"^wlc:"))
-    application.add_handler(
-        MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome_new_members),
-        group=-2,
-    )
     application.add_handler(
         MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, save_bot_chat),
         group=2,
@@ -377,6 +373,10 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CommandHandler("mystery", mystery_command))
     application.add_handler(CommandHandler("guess", guess))
     application.add_handler(CommandHandler("reveal", reveal))
+
+    # Rose-inspired GC Management suite (protection, filters, notes, rules,
+    # warnings, approvals, federations, captcha, goodbye, logs, backups)
+    register_gc_handlers(application)
 
     # Global error handler catching unhandled exceptions across all handlers
     application.add_error_handler(global_error_handler)

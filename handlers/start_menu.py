@@ -5,6 +5,7 @@ import contextlib
 import random
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatType, ParseMode
 from telegram.ext import ContextTypes
 
 from core.database import cursor, db
@@ -30,6 +31,42 @@ async def start(
         return
 
     user = update.effective_user
+    if update.effective_chat and update.effective_chat.type == ChatType.PRIVATE and context.args:
+        payload = context.args[0].strip()
+        if payload.startswith("rules_"):
+            try:
+                target_cid = int(payload.split("_", 1)[1])
+                from gc_manager import db as gcdb
+                rules = gcdb.get_settings(target_cid).get("rules")
+                if rules:
+                    await update.message.reply_text(
+                        f"📜 <b>Group Rules</b>\n\n{rules}",
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
+                    return
+            except Exception:
+                pass
+        elif payload.startswith("note_"):
+            try:
+                _, cid_str, note_name = payload.split("_", 2)
+                from gc_manager import db as gcdb
+                from gc_manager.helpers import format_template, send_rich_message
+                note = gcdb.get_note(int(cid_str), note_name)
+                if note:
+                    cfg = gcdb.get_settings(int(cid_str))
+                    rendered = format_template(
+                        note["content"] or "", user=user, rules_text=cfg.get("rules") or ""
+                    )
+                    await send_rich_message(
+                        context.bot, update.effective_chat.id,
+                        text=rendered, file_id=note["file_id"],
+                        media_type=note["media_type"], buttons=note["buttons"],
+                    )
+                    return
+            except Exception:
+                pass
+
     await react_random(update.message, "start")
 
     # ------------------------------------------

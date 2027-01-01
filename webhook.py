@@ -55,6 +55,14 @@ def _env_int(name: str, default: int, minimum: int = 0) -> int:
 def _clear_all_caches() -> None:
     clear_metadata_cache()
     clear_autoplay_caches()
+    import sys
+
+    gc_mod = sys.modules.get("gc_manager")
+    if gc_mod is not None:
+        try:
+            gc_mod.clear_caches()
+        except Exception:
+            pass
 
 
 async def _close_idle_http_sessions() -> None:
