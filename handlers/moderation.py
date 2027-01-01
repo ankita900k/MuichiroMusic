@@ -5,19 +5,70 @@ import html
 import re
 
 from telegram import ChatPermissions, Update
-from telegram.constants import ChatMemberStatus, ChatType, ParseMode
+from telegram.constants import ChatMemberStatus, ChatType, MessageEntityType, ParseMode
 from telegram.ext import CommandHandler, ContextTypes
 
 from core.clients import get_pyrogram_client
 
 
-async def _resolve_moderation_target(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Resolve a target from a reply, numeric ID, @username or Telegram link.
+def _utf16_tail_after_entity(text: str, entity) -> str:
+    """Return the substring of *text* strictly after a Telegram entity (UTF-16 offsets)."""
+    encoded = text.encode("utf-16-le")
+    end_byte = (entity.offset + entity.length) * 2
+    if end_byte < 0 or end_byte > len(encoded):
+        return ""
+    return encoded[end_byte:].decode("utf-16-le")
 
-    Supports text-link entities (including tg://user?id=... HTML mentions),
-    t.me profile links, plain @usernames and numeric IDs. Username lookup uses
-    the configured Pyrogram assistant because the Bot API cannot resolve every
-    ordinary user's username directly.
+
+def _find_first_arg_entity(message):
+    """Return (text, entity) if the command's first argument is a mention/link entity."""
+    if not message:
+        return None, None
+    if message.text is not None:
+        text = message.text
+        entities = message.entities or ()
+    elif message.caption is not None:
+        text = message.caption
+        entities = message.caption_entities or ()
+    else:
+        return None, None
+
+    cmd_end_u16 = None
+    for ent in entities:
+        if ent.type == MessageEntityType.BOT_COMMAND and ent.offset == 0:
+            cmd_end_u16 = ent.offset + ent.length
+            break
+    if cmd_end_u16 is None:
+        m = re.match(r"^/\S+", text)
+        if not m:
+            return text, None
+        cmd_end_u16 = len(m.group(0).encode("utf-16-le")) // 2
+
+    encoded = text.encode("utf-16-le")
+    after_cmd = encoded[cmd_end_u16 * 2:].decode("utf-16-le")
+    stripped = after_cmd.lstrip()
+    if not stripped:
+        return text, None
+    ws_len = len(after_cmd) - len(stripped)
+    arg_start_u16 = cmd_end_u16 + len(after_cmd[:ws_len].encode("utf-16-le")) // 2
+
+    for ent in entities:
+        if (
+            ent.type in (MessageEntityType.TEXT_MENTION, MessageEntityType.TEXT_LINK)
+            and ent.offset <= arg_start_u16 < ent.offset + ent.length
+        ):
+            return text, ent
+    return text, None
+
+
+async def _resolve_moderation_target(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Resolve a target from a reply, mention, numeric ID, @username or Telegram link.
+
+    Supports Telegram text_mention entities (users without usernames), text-link
+    entities (including tg://user?id=... HTML mentions), t.me profile links,
+    plain @usernames and numeric IDs. Username lookup uses the configured
+    Pyrogram assistant because the Bot API cannot resolve every ordinary user's
+    username directly.
     """
     message = update.effective_message
     if message and message.reply_to_message and message.reply_to_message.from_user:
@@ -30,18 +81,17 @@ async def _resolve_moderation_target(update: Update, context: ContextTypes.DEFAU
     raw = args[0].strip()
     remaining = args[1:]
 
-    # If the first argument is a Telegram text-link entity, use its actual URL
-    # rather than its visible label (e.g. "Lucifer" linking to a user profile).
-    if message:
-        for entity in (message.entities or []):
-            if getattr(entity, "type", None) == "text_link":
-                try:
-                    linked_text = message.parse_entity(entity).strip()
-                except Exception:
-                    linked_text = ""
-                if linked_text and (raw == linked_text or raw in linked_text):
-                    raw = getattr(entity, "url", None) or raw
-                    break
+    # Inspect the entity covering the first argument using Telegram's UTF-16
+    # offsets so multi-word names, emojis, and stylized fonts resolve cleanly
+    # and never spill into duration/reason arguments.
+    msg_text, arg_entity = _find_first_arg_entity(message)
+    if arg_entity is not None:
+        if arg_entity.type == MessageEntityType.TEXT_MENTION and getattr(arg_entity, "user", None):
+            tail = _utf16_tail_after_entity(msg_text or "", arg_entity)
+            return arg_entity.user, tail.split()
+        if arg_entity.type == MessageEntityType.TEXT_LINK and getattr(arg_entity, "url", None):
+            raw = arg_entity.url
+            remaining = _utf16_tail_after_entity(msg_text or "", arg_entity).split()
 
     raw = html.unescape(raw).strip().strip("<>").strip()
 
