@@ -632,6 +632,7 @@ and General Questions.
             ],
             [
                 {'text': '🃏 𝐔𝐧𝐨 🃏', 'callback_data': 'help_utility_games_uno', 'style': 'success'},
+                {'text': '💰 𝐄𝐜𝐨𝐧𝐨𝐦𝐲 & 𝐌𝐢𝐧𝐢-𝐆𝐚𝐦𝐞𝐬', 'callback_data': 'help_mg_hub', 'style': 'success'},
             ],
             [
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
@@ -794,6 +795,111 @@ Win to earn <b>+5 C4 Points</b>!
 """,
         'buttons': [
             [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'}],
+        ],
+    },
+    'help_mg_hub': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+   💰 <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨 𝐆𝐚𝐦𝐢𝐧𝐠 &amp; 𝐄𝐜𝐨𝐧𝐨𝐦𝐲</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+<blockquote>
+💵 <b>Economy &amp; Police</b> — Coins, Wallet, Kill, Rob, Jobs
+🎮 <b>Mini-Games</b> — Trio, Card, Bomb, Hack, Bluff, Roulette
+🛍️ <b>Shop, Powers &amp; Lottery</b> — Gifts, Gems, Coupons
+💬 <b>Social &amp; Fun</b> — Actions, Intros, Whispers, Events
+</blockquote>
+
+━━━━━━━━━━━━━━━━━━━━
+✨ <i>Select a section below.</i>
+""",
+        'buttons': [
+            [
+                {'text': '💰 𝐄𝐜𝐨𝐧𝐨𝐦𝐲', 'callback_data': 'help_mg_economy', 'style': 'success'},
+                {'text': '🎮 𝐌𝐢𝐧𝐢-𝐆𝐚𝐦𝐞𝐬', 'callback_data': 'help_mg_minigames', 'style': 'primary'},
+            ],
+            [
+                {'text': '🛍️ 𝐒𝐡𝐨𝐩 & 𝐋𝐨𝐭𝐭𝐞𝐫𝐲', 'callback_data': 'help_mg_shop', 'style': 'primary'},
+                {'text': '💬 𝐒𝐨𝐜𝐢𝐚𝐥 & 𝐅𝐮𝐧', 'callback_data': 'help_mg_social', 'style': 'primary'},
+            ],
+            [
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
+            ],
+        ],
+    },
+    'help_mg_economy': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+      💰 <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨 𝐄𝐜𝐨𝐧𝐨𝐦𝐲 &amp; 𝐏𝐨𝐥𝐢𝐜𝐞</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <code>/economy</code> — Full economy guide
+• <code>/bal</code> • <code>/pfp</code> • <code>/daily</code>
+• <code>/kill</code> • <code>/rob &lt;amt&gt;</code> • <code>/revive</code> • <code>/give &lt;amt&gt;</code>
+• <code>/protect 1d|2d</code> • <code>/check</code> • <code>/wallet</code> • <code>/claim</code>
+• <code>/toprich</code> • <code>/toprank</code> • <code>/topkill</code> • <code>/toprob</code> • <code>/topgroup</code> • <code>/legends</code>
+• <code>/jobs</code> • <code>/job</code> • <code>/apply</code> • <code>/complaint</code> • <code>/arrest</code>
+• <code>/close</code> • <code>/open</code> • <code>/setpass</code> • <code>/mpass</code> • <code>/cpass</code> • <code>/merge</code>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
+        ],
+    },
+    'help_mg_minigames': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+        🎮 <b>𝐌𝐮𝐢𝐜𝐡𝐢𝐫𝐨 𝐌𝐢𝐧𝐢-𝐆𝐚𝐦𝐞𝐬</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <code>/game</code> • <code>/rank</code> • <code>/myrank</code> • <code>/leaders [game]</code>
+• <b>Trio:</b> <code>/trio &lt;amt&gt; [p]</code> • <code>/join</code>
+• <b>Card:</b> <code>/card &lt;amt&gt; &lt;p&gt;</code> • <code>/bet</code> • <code>/flip a|b|c|d</code>
+• <b>Bomb:</b> <code>/bomb &lt;amt&gt;</code> • <code>/join</code> • <code>/pass</code> • <code>/bombcancel</code>
+• <b>Hack:</b> <code>/hack &lt;amt&gt; &lt;digits&gt;</code> • <code>/hack p &lt;d&gt;</code> • <code>/register</code> • <code>/hguess</code>
+• <b>Bluff:</b> <code>/bluff &lt;amt&gt; &lt;p&gt;</code> • <code>/enter</code> • <code>/drop</code> • <code>/judge</code>
+• <b>Roulette:</b> <code>/roulette &lt;amt&gt; &lt;p&gt;</code> • <code>/join</code> • <code>/bid</code> (DM)
+• <b>Word:</b> <code>/wordgame</code> • <code>/task</code> • <code>/word</code> • <code>/exch A B</code>
+• <b>Ludo:</b> <code>/ludo</code>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
+        ],
+    },
+    'help_mg_shop': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+     🛍️ <b>𝐒𝐡𝐨𝐩, 𝐏𝐨𝐰𝐞𝐫𝐬 &amp; 𝐋𝐨𝐭𝐭𝐞𝐫𝐲</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <b>Gifts:</b> <code>/items</code> • <code>/item</code> • <code>/gift &lt;name&gt;</code>
+• <b>Premium &amp; Gems:</b> <code>/pay</code> • <code>/gems</code> • <code>/convert</code> • <code>/setemoji</code>
+• <b>Powers:</b> <code>/powers</code> • <code>/pinfo</code> • <code>/act</code> • <code>/mypowers</code> (<code>/mp</code>)
+  <i>vault • rampage • ascend • spy</i>
+• <b>Coupons:</b> <code>/create_coupon</code> • <code>/coupon</code> • <code>/couponstatus</code> • <code>/coupons</code> • <code>/del_coupon</code>
+• <b>Lottery:</b> <code>/lottery</code> • <code>/buyticket</code> • <code>/jackpot</code> • <code>/tickets</code> • <code>/lastwinners</code>
+• <b>Weekly Top 10:</b> <code>/mytask</code>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
+        ],
+    },
+    'help_mg_social': {
+        'caption': """
+╭━━━━━━━━━━━━━━━━━━━━╮
+        💬 <b>𝐒𝐨𝐜𝐢𝐚𝐥, 𝐅𝐮𝐧 &amp; 𝐄𝐯𝐞𝐧𝐭𝐬</b>
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+• <b>Actions:</b> <code>/kiss</code> • <code>/hug</code> • <code>/slap</code> • <code>/punch</code> • <code>/bite</code> • <code>/murder</code>
+• <b>Meters:</b> <code>/love</code> • <code>/crush</code> • <code>/look</code> • <code>/brain</code> • <code>/stupid_meter</code>
+• <b>Games:</b> <code>/couples</code> • <code>/truth</code> • <code>/dare</code> • <code>/puzzle</code>
+• <b>Intros:</b> <code>/setintro</code> • <code>/intro</code>
+• <b>Friends:</b> <code>/addf</code> • <code>/tag</code> • <code>/allf</code> • <code>/delf</code>
+• <b>Tools:</b> <code>/detail</code> • <code>/spy</code> • <code>/calc</code> • <code>/isdeleted</code> • <code>/report</code>
+• <b>Whisper:</b> <code>@bot @user secret message</code>
+• <b>Valentine:</b> <code>/valentine</code> • <code>/valentine_stats</code> • <code>/valentine_cancel</code>
+""",
+        'buttons': [
+            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
         ],
     },
     'help_owner': {

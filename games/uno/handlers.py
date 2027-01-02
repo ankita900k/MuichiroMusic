@@ -1116,6 +1116,36 @@ async def uno_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return
 
     user_id = iq.from_user.id
+    raw_query = (iq.query or "").strip()
+
+    # Secret group whispers: @bot @username <message> OR @bot <user_id> <message>
+    if raw_query:
+        parts = raw_query.split(maxsplit=1)
+        if len(parts) == 2 and (parts[0].startswith("@") or parts[0].isdigit()):
+            target_key, secret_text = parts[0], parts[1].strip()
+            if secret_text:
+                from muichiro_gaming.social_fun import store_whisper
+
+                wid, kb = store_whisper(user_id, target_key, secret_text)
+                await _answer_inline_safely(
+                    iq,
+                    [
+                        InlineQueryResultArticle(
+                            id=f"whisper-{wid}",
+                            title=f"🔒 Secret whisper to {target_key}",
+                            description="Only you and the target can read it.",
+                            input_message_content=InputTextMessageContent(
+                                f"🔒 <b>Secret Whisper</b> for <code>{html.escape(target_key)}</code>\n"
+                                "<i>Only the sender and recipient can open this message.</i>",
+                                parse_mode=ParseMode.HTML,
+                            ),
+                            reply_markup=kb,
+                        )
+                    ],
+                    fallback_title="Send secret whisper",
+                )
+                return
+
     try:
         game = player_games.get(user_id)
         if not game or user_id not in game.players:

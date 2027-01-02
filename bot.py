@@ -110,6 +110,7 @@ from handlers.utilities import (
     weather,
 )
 from handlers.zombies import zombies_callback, zombies_command
+from muichiro_gaming import register_muichiro_gaming
 from music.handlers import get_handlers as get_music_handlers
 
 app = None
@@ -168,6 +169,15 @@ async def post_init(application):
         BotCommand("c4top", "Top 5 Connect 4 leaderboard"),
         BotCommand("tttpoints", "Check your TTT Points"),
         BotCommand("ttttop", "Top 5 TTT leaderboard"),
+        BotCommand("economy", "Muichiro economy & jobs guide"),
+        BotCommand("bal", "Check Muichiro Coins & wallet"),
+        BotCommand("daily", "Claim daily Muichiro Coins"),
+        BotCommand("kill", "Reply: kill player for coins & XP"),
+        BotCommand("rob", "Reply: rob coins from a player"),
+        BotCommand("game", "Muichiro mini-games guide"),
+        BotCommand("items", "Browse Muichiro gift shop"),
+        BotCommand("powers", "View Gem special powers"),
+        BotCommand("lottery", "Muichiro progressive lottery"),
         BotCommand("font", "Convert text to stylish fonts"),
         BotCommand("zombies", "Remove deleted group accounts"),
         BotCommand("ping", "Check latency, uptime & RAM"),
@@ -365,6 +375,10 @@ def register_handlers(application: Application) -> None:
     for points_handler in get_game_points_handlers():
         application.add_handler(points_handler)
 
+    # Muichiro Gaming & Economy suite (economy, jobs, police, shop, powers,
+    # coupons, lottery, mini-games, social/fun, whispers, intros, friends)
+    register_muichiro_gaming(application)
+
     # Chat reset, groups, personality/mood, mystery game
     application.add_handler(CommandHandler("creset", creset))
     application.add_handler(CommandHandler("groups", groups_command))
@@ -382,13 +396,25 @@ def register_handlers(application: Application) -> None:
     application.add_error_handler(global_error_handler)
 
 
+def _get_concurrent_updates() -> int:
+    """Return bounded concurrent update limit for PTB's Application dispatcher."""
+    raw = os.getenv("CONCURRENT_UPDATES", "32").strip()
+    try:
+        return max(1, min(128, int(raw)))
+    except ValueError:
+        return 32
+
+
 def main():
     global app
+
+    concurrent_updates = _get_concurrent_updates()
 
     app = (
         Application.builder()
         .token(BOT_TOKEN)
         .updater(None)
+        .concurrent_updates(concurrent_updates)
         .post_init(post_init)
         .build()
     )
@@ -398,6 +424,7 @@ def main():
     print("Database Loaded ✅")
     print("Handlers Loaded ✅")
     print("Global Error Handler Loaded ✅")
+    print(f"Concurrent Updates Enabled ({concurrent_updates}) ⚡")
     print("Webhook mode ready 🌐")
     print("Demonslayer hunt ready")
     return app
