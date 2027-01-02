@@ -1,4 +1,4 @@
-# Authorised by NyxLuciferX02
+# Authorised by nyxlucianx02
 
 import sqlite3
 import os

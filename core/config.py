@@ -19,4 +19,4 @@ SESSION_STRING = os.environ.get("SESSION_STRING")
 
 # Bot owner metadata
 OWNER_ID = 6608396796
-OWNER_NAME = "NyxLuciferX02"
+OWNER_NAME = "nyxlucianx02"

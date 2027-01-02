@@ -1,4 +1,4 @@
-# Authorised by NyxLuciferX02
+# Authorised by nyxlucianx02
 """Group welcome system with custom media/text support and live status preview."""
 
 from __future__ import annotations
