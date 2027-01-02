@@ -331,7 +331,7 @@ async def help_command(
             ),
             InlineKeyboardButton(
                 "📖 𝐅𝐮𝐥𝐥 𝐆𝐮𝐢𝐝𝐞",
-                url="https://t.me/MuichiroUpdates/24",
+                url="https://t.me/MuichiroUpdates/58",
                 style="success"
             ),
         ],
@@ -353,7 +353,7 @@ async def help_command(
 
 ━━━━━━━━━━━━━━━━━━━━
 🌫️ <i>Everything you need, styled &amp; all in one place.</i>
-"""
+📚 <a href="https://t.me/MuichiroUpdates/58">Open Full Feature Index</a>"""
 
     with open("assets/start/start.jpeg", "rb") as png:
         await update.message.reply_photo(

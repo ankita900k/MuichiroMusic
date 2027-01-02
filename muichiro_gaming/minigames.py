@@ -133,7 +133,9 @@ async def game_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         "• <code>/wordgame</code> • <code>/task</code> • <code>/word</code> • <code>/exch &lt;A&gt; &lt;B&gt;</code>\n\n"
         "🎯 <b>Ludo Mini App:</b> <code>/ludo</code>\n"
         "🏆 <b>Ranks:</b> <code>/rank</code> • <code>/myrank</code> • <code>/leaders [game]</code>\n"
-        "<i>Winnings tax: 10% Normal • 5% Premium</i>",
+        "<i>Winnings tax: 10% Normal • 5% Premium</i>\n"
+        "📖 <a href=\"https://t.me/MuichiroUpdates/54\">Full Mini-Games Guide</a> • "
+        "<a href=\"https://t.me/MuichiroUpdates/58\">Feature Index</a>",
         parse_mode=ParseMode.HTML,
     )
 

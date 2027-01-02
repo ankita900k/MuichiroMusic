@@ -38,6 +38,7 @@ MENU_PAGES: dict[str, dict] = {
             ],
             [
                 {'text': '👑 𝐎𝐰𝐧𝐞𝐫 𝐂𝐨𝐧𝐭𝐫𝐨𝐥', 'callback_data': 'help_owner', 'style': 'primary'},
+                {'text': '📚 𝐅𝐮𝐥𝐥 𝐈𝐧𝐝𝐞𝐱', 'url': 'https://t.me/MuichiroUpdates/58', 'style': 'success'},
             ],
             [
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'main_menu', 'style': 'danger'},
@@ -83,6 +84,7 @@ MENU_PAGES: dict[str, dict] = {
             ],
             [
                 {'text': '⏯️ 𝐂𝐨𝐧𝐭𝐫𝐨𝐥𝐬', 'callback_data': 'help_music_controls', 'style': 'primary'},
+                {'text': '📖 𝐌𝐮𝐬𝐢𝐜 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/47', 'style': 'success'},
             ],
             [
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
@@ -213,6 +215,9 @@ and plays a fresh, similar non-repeated track!
             ],
             [
                 {'text': '🧟 𝐙𝐨𝐦𝐛𝐢𝐞𝐬', 'callback_data': 'help_gc_zombies', 'style': 'success'},
+                {'text': '📖 𝐆𝐂 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/48', 'style': 'success'},
+            ],
+            [
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
             ],
         ],
@@ -371,6 +376,7 @@ confirmation before safely removing them in batches.
                 {'text': '⚔️ 𝐒𝐥𝐚𝐲𝐞𝐫 𝐇𝐮𝐧𝐭', 'callback_data': 'help_utility_hunt', 'style': 'primary'},
             ],
             [
+                {'text': '📖 𝐀𝐈 & 𝐓𝐨𝐨𝐥𝐬 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/49', 'style': 'success'},
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_menu', 'style': 'danger'},
             ],
         ],
@@ -445,6 +451,10 @@ Clouds, Frozen, Upside Down &amp; more!
             [
                 {'text': '🏆 𝐑𝐚𝐧𝐤𝐢𝐧𝐠', 'callback_data': 'help_utility_hunt_ranking', 'style': 'primary'},
                 {'text': '🏅 𝐀𝐜𝐡𝐢𝐞𝐯𝐞𝐦𝐞𝐧𝐭𝐬', 'callback_data': 'help_utility_hunt_achievements', 'style': 'primary'},
+            ],
+            [
+                {'text': '📖 𝐇𝐮𝐧𝐭 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/50', 'style': 'success'},
+                {'text': '🏪 𝐒𝐭𝐨𝐫𝐞 𝐂𝐚𝐭𝐚𝐥𝐨𝐠', 'url': 'https://t.me/MuichiroUpdates/30', 'style': 'primary'},
             ],
             [
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
@@ -635,6 +645,7 @@ and General Questions.
                 {'text': '💰 𝐄𝐜𝐨𝐧𝐨𝐦𝐲 & 𝐌𝐢𝐧𝐢-𝐆𝐚𝐦𝐞𝐬', 'callback_data': 'help_mg_hub', 'style': 'success'},
             ],
             [
+                {'text': '📖 𝐆𝐚𝐦𝐞𝐬 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/52', 'style': 'success'},
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility', 'style': 'danger'},
             ],
         ],
@@ -752,7 +763,10 @@ Win to earn <b>+5 C4 Points</b>!
 ⚙️ <b>Modes:</b> 7-0 • Bluff • Stack • Say UNO • Draw-Until-Match
 """,
         'buttons': [
-            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'}],
+            [
+                {'text': '📖 𝐔𝐍𝐎 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/51', 'style': 'success'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
+            ],
         ],
     },
     'help_utility_mystery': {
@@ -823,6 +837,7 @@ Win to earn <b>+5 C4 Points</b>!
                 {'text': '💬 𝐒𝐨𝐜𝐢𝐚𝐥 & 𝐅𝐮𝐧', 'callback_data': 'help_mg_social', 'style': 'primary'},
             ],
             [
+                {'text': '📚 𝐅𝐮𝐥𝐥 𝐈𝐧𝐝𝐞𝐱', 'url': 'https://t.me/MuichiroUpdates/58', 'style': 'success'},
                 {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_utility_games', 'style': 'danger'},
             ],
         ],
@@ -842,7 +857,10 @@ Win to earn <b>+5 C4 Points</b>!
 • <code>/close</code> • <code>/open</code> • <code>/setpass</code> • <code>/mpass</code> • <code>/cpass</code> • <code>/merge</code>
 """,
         'buttons': [
-            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
+            [
+                {'text': '📖 𝐄𝐜𝐨𝐧𝐨𝐦𝐲 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/53', 'style': 'success'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'},
+            ],
         ],
     },
     'help_mg_minigames': {
@@ -862,7 +880,10 @@ Win to earn <b>+5 C4 Points</b>!
 • <b>Ludo:</b> <code>/ludo</code>
 """,
         'buttons': [
-            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
+            [
+                {'text': '📖 𝐌𝐢𝐧𝐢-𝐆𝐚𝐦𝐞𝐬 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/54', 'style': 'success'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'},
+            ],
         ],
     },
     'help_mg_shop': {
@@ -880,7 +901,10 @@ Win to earn <b>+5 C4 Points</b>!
 • <b>Weekly Top 10:</b> <code>/mytask</code>
 """,
         'buttons': [
-            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
+            [
+                {'text': '📖 𝐒𝐡𝐨𝐩 & 𝐋𝐨𝐭𝐭𝐞𝐫𝐲 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/55', 'style': 'success'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'},
+            ],
         ],
     },
     'help_mg_social': {
@@ -899,7 +923,10 @@ Win to earn <b>+5 C4 Points</b>!
 • <b>Valentine:</b> <code>/valentine</code> • <code>/valentine_stats</code> • <code>/valentine_cancel</code>
 """,
         'buttons': [
-            [{'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'}],
+            [
+                {'text': '📖 𝐒𝐨𝐜𝐢𝐚𝐥 & 𝐅𝐮𝐧 𝐆𝐮𝐢𝐝𝐞', 'url': 'https://t.me/MuichiroUpdates/56', 'style': 'success'},
+                {'text': '⬅️ 𝐁𝐚𝐜𝐤', 'callback_data': 'help_mg_hub', 'style': 'danger'},
+            ],
         ],
     },
     'help_owner': {
@@ -935,7 +962,7 @@ MAIN_MENU_BUTTONS: list[list[dict]] = [
         {'text': '👤 𝐎𝐰𝐧𝐞𝐫 👤', 'url': 'tg://openmessage?user_id=6608396796', 'style': 'danger'},
     ],
     [
-        {'text': '📢 𝐔𝐩𝐝𝐚𝐭𝐞𝐬', 'url': 'https://t.me/MuichiroUpdates', 'style': 'primary'},
+        {'text': '📢 𝐔𝐩𝐝𝐚𝐭𝐞𝐬', 'url': 'https://t.me/MuichiroUpdates/58', 'style': 'primary'},
         {'text': '🌐 𝐒𝐮𝐩𝐩𝐨𝐫𝐭', 'url': 'https://t.me/MuichiroSupport', 'style': 'primary'},
     ],
 ]

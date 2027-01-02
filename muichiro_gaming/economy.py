@@ -165,7 +165,9 @@ async def economy_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         "🔐 <b>Admin &amp; Recovery</b>\n"
         "• <code>/close</code> / <code>/open</code> — Toggle gaming in group\n"
         "• <code>/setpass</code> • <code>/mpass</code> • <code>/cpass</code> • <code>/merge</code>\n\n"
-        "<i>Play fair and enjoy with Muichiro! 🌫️</i>",
+        "<i>Play fair and enjoy with Muichiro! 🌫️</i>\n"
+        "📖 <a href=\"https://t.me/MuichiroUpdates/53\">Full Economy Guide</a> • "
+        "<a href=\"https://t.me/MuichiroUpdates/58\">Feature Index</a>",
         parse_mode=ParseMode.HTML,
     )
 
