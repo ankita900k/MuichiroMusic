@@ -342,7 +342,7 @@ async def kill_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         daily_kills=int(killer["daily_kills"]) + 1,
         last_kill_at=now,
     )
-    mdb.update_user_fields(target.id, alive=False, dead_at=now)
+    mdb.update_user_fields(target_tg.id, alive=False, dead_at=now)
     gained_xp = mdb.add_xp(user.id, base_xp)
     mdb.bump_group_stat(chat.id, user.id, user.username, user.full_name, kills=1, coins_won=reward)
     mdb.bump_weekly_task_progress(user.id, "kills", 1)

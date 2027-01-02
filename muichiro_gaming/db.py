@@ -459,13 +459,34 @@ def get_or_create_user(
                     (uid, clean_u, clean_n, STARTER_COINS, today, today),
                 )
                 row = cursor.fetchone()
-                db.commit()
                 if row:
-                    u = _normalize_user_daily(_row_to_user(row))
+                    raw = _row_to_user(row)
+                    u = _normalize_user_daily(dict(raw))
+                    if (
+                        u["daily_reset_date"] != raw["daily_reset_date"]
+                        or u["gems_reset_date"] != raw["gems_reset_date"]
+                        or u["is_premium"] != raw["is_premium"]
+                    ):
+                        cursor.execute(
+                            "UPDATE mg_users SET daily_kills = %s, daily_robs = %s, "
+                            "daily_reset_date = %s, gems_used_today = %s, "
+                            "gems_reset_date = %s, is_premium = %s WHERE user_id = %s",
+                            (
+                                u["daily_kills"],
+                                u["daily_robs"],
+                                u["daily_reset_date"],
+                                u["gems_used_today"],
+                                u["gems_reset_date"],
+                                u["is_premium"],
+                                uid,
+                            ),
+                        )
+                    db.commit()
                     _mem_users[uid] = dict(u)
                     if clean_u or clean_n:
                         _record_name_history(uid, clean_u, clean_n)
                     return u
+                db.commit()
         except Exception as exc:
             log.warning("get_or_create_user fallback for %s: %s", uid, exc)
             try:
